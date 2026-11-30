@@ -1,0 +1,469 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{times}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{enumitem}
+\usepackage{xurl}
+\usepackage[hidelinks]{hyperref}
+\captionsetup{font=small,labelfont=bf}
+\setlength{\parskip}{0pt}
+\renewcommand{\arraystretch}{1.15}
+
+\title{\textbf{Three Taps: Designing and Evaluating One Student Card for\\Attendance, Payment and Campus Entry at IBA Karachi}}
+\author{Haris Khalid (ERP 28557) \quad Ahsan Imran (ERP 28376) \quad Saad Inam (ERP 29068)\\[2pt]
+\small Human Computer Interaction (Fall 2026), Institute of Business Administration (IBA), Karachi\\
+\small Course instructor: Dr.\ Shakeel Khoja\\
+\small Project repository: \url{https://github.com/saadmemon1/three-taps}}
+\date{Phase 3 Research Paper, November 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Students at IBA Karachi use three separate routines every day: a phone app to mark attendance, cash at campus vendors, and a parking lot they search row by row. Each routine depends on something that often fails, such as the campus Wi-Fi, a phone or exact change. Three Taps is our design for one physical student card that is tapped at the classroom door, at campus vendors and at the main gate, with every tap written to one shared ledger, a random Face ID check against proxy attendance, and a roadside sign that shows free spots per parking row. This paper reports the Phase 3 evaluation: an online study with 27 IBA students, parking data from a second student survey (n = 29), vendor feedback, a keystroke-level model, a heuristic inspection and sixteen automated acceptance checks. The baseline problems are frequent: 22 of 27 students had attendance fail in the last month, 25 of 27 had trouble paying, and half of drivers spend five minutes or more finding a spot. 96\% of respondents read the parking sign correctly and 78\% the declined payment screen, while the failed Face ID screen (67\%) needs clearer wording. 20 of 27 said one card would be better than today, and the model predicts a card tap about three to four times faster than the phone code flow. We show how these findings shape the next version of the design, including online top-up, and argue that on a campus where phones and networks are unreliable, the main value of one card is removing points of failure.
+\end{abstract}
+
+\section{Introduction}
+A normal morning at IBA Karachi goes something like this. A student who drives in joins the queue at the gate and then circles the parking lot looking for an empty spot. A student who walks in rushes to the classroom, where the instructor shows a code and everyone opens the IBA Student app at the same time to type it in. If the Wi-Fi is slow, or the app logs out, or the phone is low on battery, marking attendance becomes a small fight with technology while the lecture is starting. At lunch the same student pays cash for chai or printing and hopes the vendor has change. The physical IBA card in their pocket is used only to prove who they are.
+
+None of these problems is dramatic on its own, but they repeat every day and they share one root cause. Each task depends on a separate system, and most of those systems depend on the student's phone and the campus network. Many universities abroad solved a version of this with one card systems from providers such as CBORD and Transact, where one credential opens doors, pays for food and logs attendance \cite{transact,google}. Those systems assume NFC readers everywhere, a working payment network and institutional contracts with large vendors. IBA's situation is different. It is a mostly cash based setting, Apple Pay does not operate in Pakistan, and the card today is mainly an ID with a barcode.
+
+Three Taps is our answer to this. One physical card is tapped in three places: the classroom door (attendance), campus vendors (payment) and the main gate (car or walk-in entry). Every tap writes to one per-student ledger. Because the card is physical and the readers are fixed, the student does not need a phone or Wi-Fi at the moment of the tap. A random Face ID check on a share of attendance taps makes proxy attendance risky, and the existing roadside speed sign near the parking area is extended to show free spots in each row.
+
+Phase 1 of this project defined the problem and interviewed five users. Phase 2 turned those findings into eleven requirements (R1 to R11) and an interactive prototype with nine pages (18 screens). This paper covers Phase 3, where we evaluate the design and present the full study. Our research questions, carried over from Phase 1, are:
+
+\begin{description}[leftmargin=3.2em,labelwidth=2.8em,itemsep=1pt]
+\item[RQ1] (Problem) What problems do IBA students and staff face today with app-based attendance, cash payment, and campus and parking entry, including time lost searching for parking?
+\item[RQ2] (Design) What card tap flow works for attendance, payment and entry, and what should the screens and the parking sign show so that people understand what happened and what to do next?
+\item[RQ3] (Evaluation) Do students see the Three Taps design as faster and clearer than the current system, and what concerns would stop them from using it?
+\end{description}
+
+The paper makes four contributions. First, it gives baseline evidence of everyday friction at IBA from 27 students and a further 29 from the ParkPool survey run by Fasih Khubaib. Second, it measures how well people read the key screens of a one-card design and identifies which screen wording needs revision. Third, it combines a predictive model, a heuristic inspection and automated checks to judge parts of the design that a survey cannot reach. Fourth, it shows how evaluation feedback, from students and from one vendor, changed the money side of the design in ways we did not expect when we started.
+
+\section{Related Work}
+\subsection{One card systems on campus}
+Campus one card systems link a single credential to door access, dining, printing, vending and sometimes attendance. Commercial providers such as Transact and CBORD run these systems at large numbers of universities in North America and elsewhere, and in recent years they have moved the credential into Apple Wallet and Google Wallet using NFC \cite{transact,google}. Google's own documentation is clear that a university needs NFC readers that support the provider's protocol and an onboarding agreement with the provider before students can use a campus ID in Google Wallet \cite{google}. That is a big infrastructure step for a campus where the current card is mostly a barcode ID and most small purchases are in cash. For this reason we designed for the physical card first and kept phone wallets as future work.
+
+\subsection{Card based and biometric attendance}
+Automated attendance with RFID cards has been studied for more than a decade. Lim et al.\ \cite{lim} and Arulogun et al.\ \cite{arulogun} describe systems where a student taps an RFID card at a reader and the record goes to a central database, mainly to save the time spent on paper registers. The common weakness noted in this line of work is that a card proves the card was present, not the student, so a friend can tap for someone else. Biometric checks address this but bring new costs. Jain et al.\ \cite{jain} separate verification, where the system checks one claimed identity (a 1 to 1 match), from identification, where the system searches the whole database (a 1 to N match). Verification is faster and makes fewer errors, which matters for our design, because the card tells the system who the student claims to be and the face check only has to confirm it. Andrejevic and Selwyn \cite{andrejevic} raise serious concerns about facial recognition in schools, including surveillance, consent and the normalisation of constant monitoring. These concerns shaped our choice to check only a random share of taps rather than every student every day.
+
+\subsection{Parking guidance signs}
+Searching for parking wastes time and adds traffic. Shoup \cite{shoup} showed that cruising for parking is a significant share of traffic in busy areas. Parking guidance and information (PGI) systems use roadside signs to show drivers where spaces are free. Thompson and Bonsall \cite{thompson} reviewed the evidence and found that drivers respond to these signs less than designers expect, partly because of how well drivers can read and interpret the information while moving. Lin et al.\ \cite{lin} survey sensing and information approaches for smart parking. For our design the lesson is that the sign must be readable at a glance and must not overpromise, which is why our sign shows free spots per row with a word and an icon, and keeps cars that have entered but not yet parked as a separate ``arriving'' count.
+
+\subsection{Evaluation methods for early prototypes}
+The System Usability Scale (SUS) is a short, widely used questionnaire for perceived usability after people have used a system \cite{brooke,bangor}. Other standard instruments include the UEQ for user experience \cite{laugwitz} and NASA-TLX for workload \cite{hart}. All three assume the respondent has actually used the system, so they do not fit a study where people only see screenshots. Analytical methods do not need participants. The keystroke-level model (KLM) predicts expert task time from a sequence of basic operators \cite{card}, and Holleis et al.\ \cite{holleis} extended it to mobile phone interactions including NFC touches. Heuristic evaluation uses a small set of usability principles to inspect an interface for problems \cite{nielsen90,nielsen94}. Open comments can be analysed with thematic analysis \cite{braun}. Our Phase 3 evaluation combines these, and we explain the choice in Section~\ref{sec:method}.
+
+\subsection{Gap}
+Most one card research and products assume full NFC infrastructure, reliable networks and vendors who already take card payments. We found little work on a combined attendance, payment and parking design for a campus that is cash based, where the phone and the network are the weak points, and where the way money reaches small vendors is shaped by local tax and cash handling concerns. Three Taps sits in that gap.
+
+\section{The Three Taps Design}
+This section summarises the Phase 2 design so the evaluation can be read on its own. Full details, personas, task models and flows are in our Phase 2 report.
+
+\subsection{Phase 1 evidence and requirements}
+In Phase 1 we interviewed five people from three groups: walking students, driving students, and campus vendors (a canteen vendor and a print shop operator). Walking students wanted to tap a card at the classroom door instead of ``wrestling with slow Wi-Fi or buggy QR codes'', and to pay for chai or printing without carrying exact change. Driving students wanted the roadside display to show which rows have free spots, and a quick tap at the barrier that logs the vehicle and gives a timestamped receipt. The canteen vendor wanted the balance deducted in under two seconds with a sound, and the print shop operator wanted the job total pulled automatically so nobody types a price by hand. Our supervisor added two points: a random authenticator against proxy attendance, and a bank between vendors and the ledger. From this we wrote eleven requirements. Table~\ref{tab:req} lists them with their source and how we planned to test them.
+
+\begin{table}[t]
+\centering
+\caption{Requirements from Phase 2 with evidence source and evaluation link.}
+\label{tab:req}
+\small
+\begin{tabularx}{\textwidth}{@{}l X l X@{}}
+\toprule
+ID & Requirement & Source & How Phase 3 addresses it\\
+\midrule
+R1 & One card tap marks attendance, no app needed & Interview & KLM comparison; baseline survey\\
+R2 & Random biometric check on a share of taps; failure becomes Pending for the instructor & Supervisor & Screen comprehension (Face ID screen); concerns; heuristic review\\
+R3 & Pay from card balance and show the balance left & Interview & Screen comprehension (declined payment)\\
+R4 & Road sign shows free spots per row and keeps the speed warning & Interview & Screen comprehension (sign); parking baseline; acceptance check 13\\
+R5 & Gate checks card plus windscreen sticker, logs entry, prints receipt & Interview & Acceptance checks 9 and 10\\
+R6 & Payment confirmed within 2 s with sound & Vendor interview & Prototype timing (simulated); vendor feedback\\
+R7 & Print job total pulled automatically, price not editable & Interview & Heuristic review\\
+R8 & Top-up and vendor payout keep the ledger balanced & Supervisor & Acceptance checks 4 to 8; concerns; vendor feedback\\
+R9 & Every error says what happened and what to do next; card can be frozen & Own analysis & Screen comprehension; acceptance check 14; heuristic review\\
+R10 & Row sensors drive the counts; arriving cars shown separately & Own analysis & Acceptance checks 9, 11, 12\\
+R11 & Same words and confirmation pattern on every device & Own analysis & Heuristic review\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{The prototype}
+The prototype is a single interactive web page with nine pages in labelled device frames, covering 18 user-facing screens: a door reader and an instructor roll (attendance), a vendor point of sale with Canteen and Print Shop tabs (payment), a student app on a phone frame, a three-lane gate, the roadside sign, a parking simulation for the facilitator, a back office money console and a ledger log. Taps are simulated with buttons under each device, and a hidden facilitator panel controls the clock, the biometric result, the sticker result and the vehicle speed, and records task times and errors. Figure~\ref{fig:screens} shows four of the screens. The prototype and this paper are publicly available at \url{https://github.com/saadmemon1/three-taps}.
+
+\subsection{Changes between Phase 2 and the evaluation}
+Two pieces of feedback after Phase 2 changed the design before we evaluated it. First, we replaced the fingerprint pad with a Face ID camera on the door reader, because a quick look at a camera is more convenient than pressing and holding a sensor. Second, Mr.\ Salman from the Adamjee canteen told us that routing vendor payments through a bank would cost vendors money because of bank charges and taxes, and suggested that students deposit cash at the Finance Office and IBA pays vendors in cash. We removed the bank and adopted this cash model. The version we evaluated (we call it v2) therefore has Face ID for the random check and cash top-ups at the Finance Office. In the prototype, the door reader now asks for a quick look at the camera, the bank console became a Finance desk where staff record cash deposits and pay vendors in cash, and the student app explains how to add balance at the Finance Office. The survey screenshots were captured before this update, but the parts respondents were asked about (the Pending result, the declined payment and the sign) are the same in both builds.
+
+\begin{figure}[t]
+\centering
+\begin{subfigure}[t]{0.48\textwidth}\centering\includegraphics[width=\linewidth]{fig/s_door.png}\caption{Door reader after a normal tap}\end{subfigure}\hfill
+\begin{subfigure}[t]{0.48\textwidth}\centering\includegraphics[width=\linewidth]{fig/s_pending.png}\caption{Biometric check failed, attendance held as Pending}\end{subfigure}\\[6pt]
+\begin{subfigure}[t]{0.48\textwidth}\centering\includegraphics[width=\linewidth]{fig/s_pos.png}\caption{Canteen POS: declined payment, Rs 170 order, Rs 80 balance}\end{subfigure}\hfill
+\begin{subfigure}[t]{0.48\textwidth}\centering\includegraphics[width=\linewidth]{fig/s_sign.png}\caption{Roadside sign with free spots per row}\end{subfigure}
+\caption{Screens from the Three Taps prototype, as shown to survey respondents. Screens (b), (c) and (d) are the ones used in the comprehension questions of the online study.}
+\label{fig:screens}
+\end{figure}
+
+\section{Evaluation Method}\label{sec:method}
+\subsection{Evaluation objectives}
+We set five objectives, each tied to a research question.
+\begin{description}[leftmargin=3.2em,labelwidth=2.8em,itemsep=1pt]
+\item[EO1] (RQ1) Measure how often today's attendance and payment routines fail and how long attendance and parking take, as a baseline.
+\item[EO2] (RQ2) Check whether people correctly understand the three screens where the design has to explain an unusual situation: a failed face check, a declined payment, and a parking choice.
+\item[EO3] (RQ2, RQ3) Estimate whether the card tap is faster than the current phone code flow.
+\item[EO4] (RQ3) Find out whether students see the design as better or worse than today, and what worries them.
+\item[EO5] (RQ2) Check that the prototype behaves as specified and find usability problems that participants might not report.
+\end{description}
+
+\subsection{Choice of methods}
+Our first plan was a moderated, think-aloud usability test of the prototype with SUS at the end. The prototype has a task mode built for this, with nine scripted tasks (T1 to T9), automatic success detection, timers and error counts (Appendix~\ref{app:tasks}). The prototype is built for laptop screens, so a remote link would not work on most phones. For these reasons the data in this paper come from methods that did not need a participant to operate the prototype. SUS, UEQ and NASA-TLX are all meant for people who have actually used a system, so we did not ask our survey respondents to fill them in, as their scores would not be valid. We used six methods instead.
+\begin{enumerate}[itemsep=2pt]
+\item \textbf{Online study with baseline and screen comprehension questions} (EO1, EO2, EO4). A short Google Form with ten questions on three pages (Appendix~\ref{app:form}). Page one asks about the current system. Page two gives a short description of Three Taps and shows three screenshots, each with a ``what happened'' or ``what would you do'' question that has a correct answer. We treat a correct answer as success on a comprehension task and a wrong answer as an error. Page three asks for an overall comparison with today on a five point scale, a multiple choice list of worries, and one open question.
+\item \textbf{ParkPool parking survey} (EO1). Fasih Khubaib, a fellow IBA student, ran a survey for a Production and Operations Management course project on ParkPool, a parking and carpooling app concept for IBA students, and shared the responses with us. We use only its parking questions here, as a second source on the parking problem, and removed the email column before analysis.
+\item \textbf{Formative vendor feedback} (EO4). Notes from our conversations with Mr.\ Salman at the Adamjee canteen, including a demonstration of the prototype.
+\item \textbf{Keystroke-level model} (EO3). A predictive comparison of the current attendance flow and the card tap \cite{card,holleis}.
+\item \textbf{Heuristic inspection} (EO5). An expert review of the prototype against Nielsen's ten heuristics \cite{nielsen94}, with severity ratings from 0 (not a problem) to 4 (usability catastrophe).
+\item \textbf{Functional verification} (EO5). The sixteen acceptance checks written in Phase 2, run automatically in a headless Chrome browser against the prototype file.
+\end{enumerate}
+
+\subsection{Participants and recruitment}
+The inclusion criterion for the online study was being a current IBA Karachi student, undergraduate or graduate, with any way of getting to campus. We wanted both walking and driving students, so the parking question had an ``I do not drive'' option rather than a separate branch. We recruited through class WhatsApp groups with a short message that described the problem and linked to the form, and asked people to forward it. This is a convenience sample. The form did not collect names or email addresses, and the description explained that answers were anonymous and voluntary and that taking part meant agreeing to their use in this course project. We received 27 responses between 22 and 25 November 2026. Sixteen respondents drive to campus and eleven do not.
+
+The ParkPool survey had 29 IBA student respondents between 14 and 19 November 2026. Eleven drive themselves and one alternates between driving and being dropped off.
+
+\subsection{Comprehension tasks}
+Each screenshot question had one correct answer that we fixed before looking at the data.
+\begin{itemize}[itemsep=1pt]
+\item \textbf{Face ID screen} (``Your Face ID check did not work and you see this. What happens to your attendance?''). Correct: it is on hold until the instructor confirms.
+\item \textbf{Declined payment screen} (``Why did the payment not go through?''). Correct: my card balance is too low.
+\item \textbf{Parking sign} (``Which row would you head to?''). Rows A, B and D all have free spots, so all three count as correct. Row C is full and counts as an error.
+\end{itemize}
+``Not sure'' counts as incorrect. We report each screen as the share of correct answers with a 95\% Wilson confidence interval \cite{wilson}, which behaves well for small samples.
+
+\subsection{Analysis}
+We report counts and percentages for all closed questions. For the comparison question we coded the five answers from 1 (much worse) to 5 (much better). We used Spearman's rank correlation to check whether people who have more trouble today rate the design higher, a Mann-Whitney U test to compare groups, and Fisher's exact test for one two by two comparison. With 27 responses these tests are exploratory, and we treat p values as a guide, not as proof. For the open answers and the one written-in worry we followed the steps of thematic analysis \cite{braun}: we read all answers, gave each a short code, grouped codes into themes, and then checked the themes against the multiple choice worries. Two answers were off topic (``idk'' and a joke request) and were left out of the themes but kept in the counts for the closed questions.
+
+\subsection{KLM parameters}
+We used the standard operator times from Card et al.\ \cite{card}: mental preparation M = 1.35 s, homing the hand to a device H = 0.40 s, pointing or aiming P = 1.10 s and a keystroke or tap K = 0.28 s. For the current flow we assumed the student has the IBA Student app installed and already logged in, unlocks the phone with a 4 digit PIN and types a 4 character code. For the card we treated bringing the card to the reader as one aiming action, like the NFC touch in Holleis et al.\ \cite{holleis}, and took the Face ID check from the prototype's 1.5 second scan. KLM predicts error free expert time and leaves out system response time, so the network delay of the current flow is not included.
+
+\subsection{Ethics}
+The online study was anonymous and voluntary, and no names or contact details appear in our data. The ParkPool data were shared with us by Fasih Khubaib, who ran that survey. It collected email addresses, which we removed before analysis, and we use only its parking questions. The design itself raises an ethical question, because facial recognition is sensitive biometric data. The prototype only simulates the result and stores nothing, and we come back to this in the Discussion.
+
+\section{Results}
+\subsection{RQ1: How things work today}
+\paragraph{Attendance.} Figure~\ref{fig:baseline}(a) shows that most students say marking attendance takes 30 seconds to a minute (14 of 27), and a third say 1 to 2 minutes (9 of 27). Only 4 said under 30 seconds. More important is reliability: 22 of 27 students (81\%) had attendance fail or need a retry at least once in the last month, and 12 of 27 (44\%) had it happen three times or more (Figure~\ref{fig:baseline}(b)). From our own experience as IBA students, the code itself usually works; what fails is the phone and the network around it, such as Wi-Fi dropping or the app crashing, which are the examples the question listed.
+
+\paragraph{Payment.} Payment trouble was even more common. 25 of 27 (93\%) had trouble paying on campus in the last month, because of no exact change, no change at the vendor, or no signal for a mobile transfer. 14 of 27 (52\%) had this three times or more (Figure~\ref{fig:baseline}(c)).
+
+\paragraph{Parking.} Among the 16 drivers, 8 (50\%) said finding a spot takes 5 minutes or more on a normal morning, and one said more than 10 minutes. Only 3 find a spot in under 2 minutes (Figure~\ref{fig:baseline}(d)). The ParkPool survey points the same way. Of its 12 respondents who drive at least some of the time, 8 said they drive around the lot looking for a free spot ``often'' or ``almost every day''. Across all 29 ParkPool respondents, 18 (62\%) rated ``seeing free parking spots before I enter the lot'' as 4 or 5 out of 5 in importance, and the live parking map was the single most wanted feature in that survey (13 of 29), ahead of carpooling (11).
+
+\paragraph{Summary for RQ1.} The interviews from Phase 1 described the problems; the survey shows they are frequent. Attendance usually works but fails often enough that four in five students met a failure in a single month. Payment trouble is close to universal, and half of drivers lose five minutes or more to parking.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.96\textwidth]{fig/fig2.pdf}
+\caption{Baseline answers about the current system (Three Taps online study). Panels (a) to (c) use all 27 respondents; panel (d) uses the 16 who drive.}
+\label{fig:baseline}
+\end{figure}
+
+\subsection{RQ2: Do people understand the design?}
+\paragraph{Screen comprehension.} Figure~\ref{fig:comp} shows the share of correct answers for each screen. The parking sign worked best: 26 of 27 (96\%) picked a row with free spots, 25 of them chose B or D, the two rows with the most space, and only one person picked the full row C. The declined payment screen was understood by 21 of 27 (78\%). The Face ID screen was the weak point. Only 18 of 27 (67\%) understood that attendance was on hold until the instructor confirmed. Fifteen people (56\%) got all three right.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{fig/fig3.pdf}
+\caption{Correct interpretation of the three screens (n = 27), with 95\% Wilson confidence intervals.}
+\label{fig:comp}
+\end{figure}
+
+\paragraph{Error analysis.} The wrong answers tell us more than the right ones (Table~\ref{tab:comp}). On the Face ID screen, six people thought they had been marked absent, two thought they had been marked present anyway, and one was not sure. So the screen made some people think their attendance was lost, which is exactly the anxiety the Pending state was meant to remove. The headline on this screen says ``Marked PENDING'' and the next step is in small grey text, which we think explains the result. Early and later respondents also differed. Of the first 13 respondents, 12 understood the Face ID screen, but only 6 of the next 14 did (Fisher's exact test, p = 0.013). On the payment screen, the six wrong answers were split between ``the machine is not working'' (2), ``my card is frozen'' (2) and ``not sure'' (2).
+
+\begin{table}[t]
+\centering
+\caption{Answers to the three comprehension questions (n = 27). Correct answers in bold.}
+\label{tab:comp}
+\small
+\begin{tabular}{@{}lr@{\hspace{2.5em}}lr@{}}
+\toprule
+Answer & n & Answer & n\\
+\midrule
+\multicolumn{2}{@{}l}{\textit{Face ID failed screen}} & \multicolumn{2}{l@{}}{\textit{Declined payment screen}}\\
+\textbf{On hold until the instructor confirms} & \textbf{18} & \textbf{My card balance is too low} & \textbf{21}\\
+I am marked absent & 6 & The machine is not working & 2\\
+I am marked present anyway & 2 & My card is frozen & 2\\
+Not sure & 1 & Not sure & 2\\
+\midrule
+\multicolumn{2}{@{}l}{\textit{Parking sign}} & & \\
+\textbf{Row B (8 free)} & \textbf{15} & \textbf{Row A (2 free)} & \textbf{1}\\
+\textbf{Row D (9 free)} & \textbf{10} & Row C (full) & 1\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Predicted speed of the tap.} Table~\ref{tab:klm} gives the KLM breakdown. The current code flow needs seven physical actions (take out the phone, unlock, open the app, open attendance, select the code field, type the code, submit) and comes to about 17.6 seconds before any waiting for the network. The card tap needs one action and comes to about 4.2 seconds. When the random Face ID check appears, it adds about 3.95 seconds, and at the planned rate of one in four taps the average tap costs about 5.2 seconds. This is roughly a third of the predicted time of the current flow. The self-reported times in Figure~\ref{fig:baseline}(a), mostly 30 seconds to 2 minutes, are much longer than the KLM prediction for the current flow, which fits the idea that most of today's time goes into waiting for the code, the app and the network rather than into the taps themselves. A card tap on a fixed reader does not depend on any of these.
+
+\begin{table}[t]
+\centering
+\caption{Keystroke-level model of marking attendance (M = 1.35 s, H = 0.40 s, P = 1.10 s, K = 0.28 s).}
+\label{tab:klm}
+\small
+\begin{tabularx}{\textwidth}{@{}X l r@{}}
+\toprule
+Step & Operators & Time (s)\\
+\midrule
+\multicolumn{3}{@{}l}{\textit{Current flow: code in the IBA Student app}}\\
+Decide to start, take out phone & M + H & 1.75\\
+Unlock with a 4 digit PIN & M + 4K & 2.47\\
+Open the app & M + P + K & 2.73\\
+Open the attendance section & M + P + K & 2.73\\
+Select the code field & P + K & 1.38\\
+Read and type a 4 character code & M + 4K & 2.47\\
+Submit & M + P + K & 2.73\\
+Read the confirmation & M & 1.35\\
+\textbf{Total (no network delay)} & & \textbf{17.61}\\
+\midrule
+\multicolumn{3}{@{}l}{\textit{Three Taps: card tap at the door}}\\
+Decide to start, reach for the card & M + H & 1.75\\
+Bring the card to the reader & P & 1.10\\
+Read the result & M & 1.35\\
+\textbf{Total, no face check} & & \textbf{4.20}\\
+Face check when asked (look at camera, 1.5 s scan, read result) & P + 1.5 + M & +3.95\\
+\textbf{Expected total with a check on 25\% of taps} & & \textbf{5.19}\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Heuristic inspection.} We found eleven problems, listed in Table~\ref{tab:heur}. Three of the four most severe have already been fixed in the current build: the confirmation dialog used for Freeze card and vendor payouts did not respond (severity 4, problems 1 and 2), and the sign's speed warning never changed when a car went over the limit (severity 3). The Pending wording problem, which the survey confirmed, is severity 3 and is addressed by the redesign in Section~\ref{sec:v3}. The others are smaller consistency and feedback issues.
+
+\begin{table}[t]
+\centering
+\caption{Problems found in the heuristic inspection, with severity from 0 to 4 and status in the current build.}
+\label{tab:heur}
+\small
+\begin{tabularx}{\textwidth}{@{}l X l c l@{}}
+\toprule
+\# & Problem & Heuristic & Sev. & Status\\
+\midrule
+1 & Confirm buttons in the pop-up dialog did nothing, so Freeze card and vendor payout could not be completed (a quoting bug in the button code). & Error prevention; user control & 4 & Fixed\\
+2 & Lost card could not be frozen because of problem 1, leaving R9 unmet. & Error recovery & 4 & Fixed\\
+3 & Pending screen headline (``Marked PENDING'') reads as a negative result; the reassuring next step is small grey text. Confirmed by the survey. & Match with the real world; visibility & 3 & Redesign (6.4)\\
+4 & Roadside speed strip always showed ``LIMIT 30 km/h''; the car's speed appeared in small text and never triggered a slow down warning. & Visibility of system status & 3 & Fixed\\
+5 & Clicking a sign row when no car is arriving does nothing, with no message. & Visibility of system status & 2 & Open\\
+6 & Guard override writes two ENTRY OK rows to the ledger for one car. & Consistency (data integrity) & 2 & Open\\
+7 & Walk-in lane accepts repeated entries without an exit, while the car lane blocks them. & Consistency & 2 & Open\\
+8 & Instructor roll shows ``PENDING'' in capitals while other statuses are in normal case. & Consistency and standards & 1 & Open\\
+9 & Print Shop purchases are logged with the canteen order note, which is empty. & Consistency & 1 & Open\\
+10 & Unknown card at the exit lane is not logged, unlike other lanes. & Consistency & 1 & Open\\
+11 & ``Already marked'' uses the error tone although nothing went wrong. & Match with the real world & 1 & Open\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Functional verification.} Table~\ref{tab:checks} shows the sixteen acceptance checks, run automatically on the current build. All sixteen pass. A first run on the build used in the survey found four failures that matched the heuristic findings: the confirmation dialog (checks 8 and 14), the missing speed warning (13) and the gallery view (15). We fixed them and reran the full set. Because the bank was removed in v2, checks 6 to 8 now test the Finance desk: a cash deposit, an empty deposit, and a cash payout to the canteen. All the money logic passes: a Rs 170 order moves Zara's balance from Rs 1,200 to Rs 1,030 and the canteen payable from Rs 3,200 to Rs 3,370 while the balance check stays green, and a declined payment and an empty deposit leave everything unchanged. The full parking lifecycle passes, including blocking a car from parking in the full row C. The run also found two problems in the test tooling: task T8 counted its own planned decline as a participant error, which we have fixed, and the SUS questionnaire only appears after nine finished tasks, which is still to be changed.
+
+\begin{table}[t]
+\centering
+\caption{Automated acceptance checks on the current prototype build (headless Chrome).}
+\label{tab:checks}
+\small
+\begin{tabularx}{\textwidth}{@{}l X l@{}}
+\toprule
+\# & Check & Result\\
+\midrule
+1 & At 08:20 a tap gives ``Marked present''; roll shows Present; ledger ATTENDANCE OK & Pass\\
+2 & Two failed Face ID checks give Pending; instructor Confirm turns it Present & Pass\\
+3 & A second tap shows ``Already marked'' & Pass\\
+4 & Rs 170 order: balance 1,200 to 1,030; payable 3,200 to 3,370; check stays green & Pass\\
+5 & Ali (Rs 80) charged Rs 170 sees ``Short by Rs 90''; nothing changes & Pass\\
+6 & Finance records a Rs 1,000 cash deposit for Ali: balance 1,080; check stays green & Pass\\
+7 & A deposit with no amount is refused with no ledger change & Pass\\
+8 & Pay the canteen in cash through the confirm dialog; check stays green & Pass\\
+9 & Valid car entry: receipt \#0001, ``1 car arriving''; parking in B takes free spots from 8 to 7 & Pass\\
+10 & Sticker mismatch is denied with no receipt; guard override is logged & Pass\\
+11 & Parking in the full row C is blocked with ``Row C is full'' & Pass\\
+12 & Car leaves B, then exit tap closes the session and logs EXIT & Pass\\
+13 & Speed above the limit shows a warning while rows stay visible & Pass\\
+14 & Freeze card in the app, then the card is denied at the door & Pass\\
+15 & Gallery view shows all nine pages & Pass\\
+16 & Reset restores the seed data and the Rs 6,230 Finance cash total & Pass\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Summary for RQ2.} The tap flows and the sign work as designed and are easy to read, and the current build passes every acceptance check. The parking sign is the clearest part of the design. The declined payment screen is understood by most people. The failed Face ID screen is the one screen that needs new wording.
+
+\subsection{RQ3: How students see the design}
+\paragraph{Overall comparison.} 20 of 27 respondents (74\%, 95\% CI 55\% to 87\%) said using one card for attendance, payment and entry would be better (11) or much better (9) than today. Three said it would be about the same and four said worse (2) or much worse (2). The median answer was ``better'' (Figure~\ref{fig:overall}). Drivers were a little more positive than non-drivers (13 of 16 against 7 of 11 said better), but the difference was not significant (Mann-Whitney U = 108.5, p = 0.30).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.85\textwidth]{fig/fig4.pdf}
+\caption{``Compared to how things work today, using one card for attendance, payment and entry would be\ldots'' (n = 27).}
+\label{fig:overall}
+\end{figure}
+
+\paragraph{Who likes it more.} People who struggle more today rated the design higher. The rating rose with how often attendance failed (Spearman $\rho$ = 0.42, p = 0.028) and even more with how often paying was a problem ($\rho$ = 0.57, p = 0.002). The rating fell as people ticked more worries ($\rho$ = $-$0.51, p = 0.007). The nine people who were worried about Face ID privacy gave a lower average rating (3.1) than the other eighteen (4.2), though this difference was not statistically significant (U = 45.5, p = 0.057).
+
+\paragraph{Worries.} Figure~\ref{fig:worries} shows the worries respondents picked. The most common was having to deposit cash at the Finance Office (20 of 27, 74\%), followed by losing the card (17), someone else using the card (15), queues if a reader stops working (13) and the privacy of Face ID (9). One person wrote in that the system ``makes it much easier for student surveillance to occur''. Only one person said nothing worried them.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.85\textwidth]{fig/fig5.pdf}
+\caption{Worries about the design (n = 27, several answers allowed).}
+\label{fig:worries}
+\end{figure}
+
+\paragraph{Themes in the comments.} Eleven people answered the open question, and nine answers were on topic. We found five themes.
+\begin{enumerate}[itemsep=2pt]
+\item \textbf{Let me add money without going to Finance} (5 comments). This was the strongest theme and it matches the top worry. People asked for an ``option of topping up balance on my card online instead of paying cash'', to ``transfer money directly into my card through online banking'', or an ``IBA e-wallet to clear your charges every month, rather than going to pay to the finances all the way. Campus is big.''
+\item \textbf{Doubts about attendance and Face ID} (3 comments plus the write-in). One respondent said to ``eliminate attendance component and the idea becomes viable'', because students would not want something that ``complicates attendance even more''. Another wrote ``Removing face id option''. The most negative respondent said ``I also do not trust face id whatsoever'' and ``No card. Please.''
+\item \textbf{Protect the card itself} (2 comments). One respondent asked for ``Card along with 2FA like Face Id or Fingerprint'' to stop misuse, which is close to what the random check already does, and another asked for spare cards at a low cost.
+\item \textbf{Fit into what students already use} (2 comments). Suggestions included Google Wallet support, using the existing UMS, and tapping once at the campus entrance instead of at every classroom.
+\item \textbf{The parking sign is welcome} (1 comment). Even the respondent who rejected the card wrote ``The parking screen is good though.''
+\end{enumerate}
+
+\paragraph{Vendor feedback.} Mr.\ Salman of the Adamjee canteen saw the prototype when we showed it to him and was happy with it and satisfied with how the canteen flow worked. His main concern was not the interface but the money path. In his view a bank between IBA and vendors would mean bank charges and taxes that vendors would have to absorb, so he preferred students paying cash into Finance and IBA paying vendors in cash. This feedback is from one vendor and was not collected with a structured instrument, so we treat it as formative.
+
+\paragraph{Summary for RQ3.} Most students think one card would be better than today, and those who suffer most from the current system like it most. Their biggest objection is not to tapping a card but to the way money gets onto it in v2. A smaller group objects to biometric attendance on privacy and surveillance grounds.
+
+\section{Discussion}
+\subsection{What worked}
+The parking sign is the clearest success. Nearly everyone read it correctly, most chose the rows with the most space, and it was the one part even the harshest critic liked. This supports the decisions behind R4: one large line per row, a number plus a word and an icon so colour is never the only cue, and keeping the speed warning in a separate strip. It also fits the parking guidance literature, which warns that drivers only use signs they can interpret quickly \cite{thompson}. The ParkPool survey by Fasih Khubaib, run for a different course and a different product, also ranked live parking information as the most wanted feature.
+
+The second success is the core idea of tapping a card instead of using a phone. The KLM predicts a tap about three to four times faster than the code flow, and that gap would grow once real network delays are added. More important than raw speed is that the tap removes the phone and the Wi-Fi from the moment of attendance and payment, which is where students said things fail. The correlations support this: students with more attendance and payment trouble rated the design higher.
+
+\subsection{What needs to change}
+The failed Face ID screen did its job for only two thirds of readers. A screen that makes a genuine student believe they were marked absent creates the exact stress the Pending state was meant to avoid, and in real use it might lead students to argue with the reader or the instructor. The cause is the wording. ``Marked PENDING'' in large purple text reads like a status code, and the reassuring part is in small grey text. This is a classic error message problem: it states the system's state but not what it means for the user \cite{nielsen94}. Our revised screen (Section~\ref{sec:v3}) leads with what the student needs to know.
+
+The money path is the second area to improve, and it is a design problem more than an interface problem. Removing the bank answered the vendor's concern but pushed the cost onto students, who now have to walk to the Finance Office with cash. Three quarters of respondents named this as a worry, and five of nine comments asked for online top-up. Our course instructor gave a useful example in class: IBA used to pay students in the NTHP programme their funds in cash through an officer who withdrew and carried the money, and moved to direct digital transfers because one person carrying cash is a single point of failure and a theft risk. Paying vendors in cash through Finance repeats that setup. So the evaluation shows a real conflict between stakeholders. Students and institutional reliability point to a digital path; the one vendor we spoke to points to cash.
+
+\subsection{Why the card and a random face check, not Face ID alone}
+Several respondents questioned the face check, and one might ask why we keep the card at all if a camera can recognise faces. We keep both for four reasons. First, the card tells the system who the student claims to be, so the camera only has to verify one identity, a 1 to 1 match, which is faster and more accurate than searching every enrolled student \cite{jain}. Second, a tap takes about a second, while scanning every one of 40 to 60 students arriving in the last few minutes before class would create the queue our interviewees complained about. Third, checking a random quarter of taps collects far less biometric data than scanning everyone every day, which matters given the privacy and surveillance concerns in our data and in the literature \cite{andrejevic}. Fourth, if the camera fails, the tap still works and only the check is held for the instructor. The random check works as a deterrent: someone tapping a friend's card cannot know whether they will be asked to show their face. The survey shows this argument does not convince everyone. A minority object to any biometric attendance, and a real deployment would need informed consent, a non-biometric alternative and strict limits on storing face data.
+
+\subsection{Design refinements from the evaluation (v3)}\label{sec:v3}
+Based on the results we propose the following changes. They are logged in our iteration log (Appendix~\ref{app:log}). Part of item 4 is already done in the current build; the rest have not yet been evaluated.
+\begin{enumerate}[itemsep=2pt]
+\item \textbf{Rewrite the failed check screen.} Headline: ``Not absent, just not verified yet''. Detail: ``Your attendance is saved. Your instructor will confirm it today.'' Use an amber hold icon rather than a purple status colour, and show the same status in the student app so the student can check it later.
+\item \textbf{Online top-up, with cash as a backup.} Let students add money online through the same channel they already use for fees, and keep cash at the Finance Office for those who prefer it. This answers the top worry without adding a new place to pay.
+\item \textbf{Scheduled digital payouts to vendors.} Pay vendors by bank transfer on a fixed schedule, weekly or monthly, instead of through an officer carrying cash. Whether this creates the cost Mr.\ Salman described depends on what exactly the charge is, which we need to confirm with him before deciding. If digital payout proves too costly for vendors, cash payout can stay, but it then needs controls such as two officers and signed receipts.
+\item \textbf{Finish the remaining fixes.} The confirmation dialog, the speed warning, the gallery view and T8 scoring are already fixed (Section 5.2). Still to do: give feedback when a sign row is clicked with no car arriving, remove the duplicate ledger row after a guard override, resolve the smaller consistency issues in Table~\ref{tab:heur}, and make SUS appear after any number of tasks.
+\item \textbf{Consider the alternatives respondents raised.} Tapping once at the campus entrance instead of at each classroom is simpler but loses per-class attendance, which instructors need. Google Wallet support remains future work because it depends on NFC readers and provider onboarding.
+\end{enumerate}
+
+\subsection{Contributions}
+\paragraph{Theoretical.} Most one card research treats speed and convenience as the main benefit. Our results suggest that in a setting with unreliable networks and phones, the bigger benefit is removing points of failure, and that students who experience more failures value the design more. We also found that the hardest design question was not at the tap but in the money path behind it, where vendor costs, cash handling risk and student convenience pull in different directions. This is a socio-technical constraint that interface guidelines do not cover, and it changed our design twice.
+
+\paragraph{Practical.} For IBA, the study gives evidence that attendance and payment failures are frequent, that a parking sign per row is understood almost universally, and that students would accept a card based system if money can be added online. For other campuses in similar settings, it offers a design that works without phones at the point of use, a pattern for random biometric checks with an instructor fallback, and a low cost evaluation approach (screenshot comprehension questions plus KLM and inspection) that can be run when hands-on testing is not possible.
+
+\section{Limitations}
+\begin{itemize}[itemsep=2pt]
+\item \textbf{No hands-on usability test.} Nobody in this study operated the prototype under observation, so we have no measured task times, task success rates or SUS score. The screenshot questions measure whether people understand a screen at a glance, which is related to but not the same as completing a task. The task mode, scripted tasks and SUS are built into the prototype, and a moderated think-aloud test with five to six participants is the most important next step.
+\item \textbf{Small convenience sample.} 27 respondents were recruited through our own WhatsApp groups. Confidence intervals are wide, and our statistical tests are exploratory.
+\item \textbf{Self-reported baseline.} Attendance times, failure counts and parking times are what students remember, not measured values. We did not time real attendance sessions or canteen purchases.
+\item \textbf{Predicted, not measured, speed.} The KLM assumes expert, error free behaviour and our own assumptions about code length and phone unlocking. It leaves out network delay, which probably makes the current flow look faster than it is, and queueing at the reader, which could slow the card.
+\item \textbf{Simulated hardware.} There are no real NFC readers, cameras, sticker readers or row sensors. The 2 second payment target (R6) is met only because the prototype simulates an 800 ms response, so it is not evidence about real hardware.
+\item \textbf{Secondary survey data.} The ParkPool survey was designed by another student for a different product and course, with different wording, so we use it only as supporting evidence for the parking problem.
+\item \textbf{Inspection by the design team.} The heuristic inspection was done by people involved in the design, who may miss problems an outside evaluator would find.
+\end{itemize}
+
+\section{Conclusion and Future Work}
+Three Taps proposes one physical card for attendance, payment and campus entry at IBA, backed by one ledger and a parking sign that shows free spots per row. Our Phase 3 evaluation confirms that the problems it targets are common: four in five students had attendance fail in a month, nearly all had trouble paying, and half of drivers spend five minutes or more finding a spot. Most students think one card would be better than today, the parking sign is understood by almost everyone, and a card tap is predicted to be about three to four times faster than the current phone code flow. The evaluation also showed where the design must improve: the failed face check screen confused a third of readers, and the cash top-up at Finance is the biggest barrier to acceptance. The problems found by the inspection and the automated checks in the dialog, speed warning and gallery view are fixed, and the current build passes all sixteen acceptance checks.
+
+Next we will build v3 with the remaining changes in Section~\ref{sec:v3}, then run a moderated think-aloud test of the nine tasks with five to six students and SUS, short structured sessions with the canteen and print shop vendors, a gate guard and an instructor, and real stopwatch timings of attendance and canteen purchases to replace the self-reported baseline. We also plan to confirm with Mr.\ Salman what exactly the bank charge is, since that decides how vendors should be paid.
+
+\section*{Acknowledgements}
+We thank everyone who answered our survey, Mr.\ Salman of the Adamjee canteen for his time and feedback, Fasih Khubaib for sharing the ParkPool survey responses, our Phase 1 interviewees, and Dr.\ Shakeel Khoja for his guidance through all three phases.
+
+\small
+\begin{thebibliography}{19}\setlength{\itemsep}{2pt}
+\bibitem{andrejevic} M. Andrejevic and N. Selwyn. Facial recognition technology in schools: critical questions and concerns. \textit{Learning, Media and Technology}, 45(2):115-128, 2020.
+\bibitem{arulogun} O. T. Arulogun, A. Olatunbosun, O. A. Fakolujo and O. M. Olaniyi. RFID-based students attendance management system. \textit{International Journal of Scientific and Engineering Research}, 4(2):1-9, 2013.
+\bibitem{bangor} A. Bangor, P. T. Kortum and J. T. Miller. An empirical evaluation of the System Usability Scale. \textit{International Journal of Human-Computer Interaction}, 24(6):574-594, 2008.
+\bibitem{braun} V. Braun and V. Clarke. Using thematic analysis in psychology. \textit{Qualitative Research in Psychology}, 3(2):77-101, 2006.
+\bibitem{brooke} J. Brooke. SUS: a ``quick and dirty'' usability scale. In P. W. Jordan et al.\ (eds.), \textit{Usability Evaluation in Industry}, pp. 189-194. Taylor and Francis, 1996.
+\bibitem{card} S. K. Card, T. P. Moran and A. Newell. The keystroke-level model for user performance time with interactive systems. \textit{Communications of the ACM}, 23(7):396-410, 1980.
+\bibitem{google} Google. Campus ID in Google Wallet: overview and prerequisites. Google for Developers documentation. \url{https://developers.google.com/wallet/access/campus-id}, accessed November 2026.
+\bibitem{hart} S. G. Hart and L. E. Staveland. Development of NASA-TLX (Task Load Index): results of empirical and theoretical research. \textit{Advances in Psychology}, 52:139-183, 1988.
+\bibitem{holleis} P. Holleis, F. Otto, H. Hussmann and A. Schmidt. Keystroke-level model for advanced mobile phone interaction. In \textit{Proceedings of CHI 2007}, pp. 1505-1514. ACM, 2007.
+\bibitem{jain} A. K. Jain, A. Ross and S. Prabhakar. An introduction to biometric recognition. \textit{IEEE Transactions on Circuits and Systems for Video Technology}, 14(1):4-20, 2004.
+\bibitem{laugwitz} B. Laugwitz, T. Held and M. Schrepp. Construction and evaluation of a user experience questionnaire. In \textit{HCI and Usability for Education and Work (USAB 2008)}, LNCS 5298, pp. 63-76. Springer, 2008.
+\bibitem{lim} T. S. Lim, S. C. Sim and M. M. Mansor. RFID based attendance system. In \textit{IEEE Symposium on Industrial Electronics and Applications (ISIEA)}, pp. 778-782, 2009.
+\bibitem{lin} T. Lin, H. Rivano and F. Le Mou\"el. A survey of smart parking solutions. \textit{IEEE Transactions on Intelligent Transportation Systems}, 18(12):3229-3253, 2017.
+\bibitem{nielsen90} J. Nielsen and R. Molich. Heuristic evaluation of user interfaces. In \textit{Proceedings of CHI 1990}, pp. 249-256. ACM, 1990.
+\bibitem{nielsen94} J. Nielsen. Heuristic evaluation. In J. Nielsen and R. L. Mack (eds.), \textit{Usability Inspection Methods}, pp. 25-62. Wiley, 1994.
+\bibitem{shoup} D. C. Shoup. Cruising for parking. \textit{Transport Policy}, 13(6):479-486, 2006.
+\bibitem{thompson} R. G. Thompson and P. Bonsall. Drivers' response to parking guidance and information systems. \textit{Transport Reviews}, 17(2):89-104, 1997.
+\bibitem{transact} Transact Campus. Transact Campus surpasses 100 mobile credential implementations. Business Wire press release, 14 August 2024.
+\bibitem{wilson} E. B. Wilson. Probable inference, the law of succession, and statistical inference. \textit{Journal of the American Statistical Association}, 22(158):209-212, 1927.
+\end{thebibliography}
+\normalsize
+
+\appendix
+\section{Online Study Instrument}\label{app:form}
+\small
+The form description explained the project in two sentences, stated that answers are anonymous and voluntary, and asked only current IBA students to respond.
+
+\textbf{Page 1: Today at IBA}
+\begin{enumerate}[itemsep=1pt]
+\item Marking attendance: from when the code is shown until you are marked present, how long does it usually take? (Under 30 seconds / 30 seconds to 1 minute / 1 to 2 minutes / More than 2 minutes)
+\item In the last month, how often did marking attendance fail or need a retry? (Wi-Fi, app crash, wrong or expired code) (Never / Once or twice / 3 to 5 times / More than 5 times)
+\item In the last month, how often did you have trouble paying on campus? (no exact change, vendor had no change, no signal) (same options)
+\item If you drive to campus: on a normal morning, how long do you spend finding a parking spot? (I do not drive / Under 2 minutes / 2 to 5 minutes / 5 to 10 minutes / More than 10 minutes)
+\end{enumerate}
+\textbf{Page 2: Our idea} (short description of Three Taps, then three screenshots)
+\begin{enumerate}[itemsep=1pt,resume]
+\item Your Face ID check did not work and you see this. What happens to your attendance? (I am marked present anyway / I am marked absent / It is on hold until the instructor confirms / Not sure)
+\item You tried to pay with your card and see this. Why did the payment not go through? (The machine is not working / My card balance is too low / My card is frozen / Not sure)
+\item You are driving in and see this sign. Which row would you head to? (Row A / Row B / Row C / Row D)
+\end{enumerate}
+\textbf{Page 3: Your opinion}
+\begin{enumerate}[itemsep=1pt,resume]
+\item Compared to how things work today, using one card for attendance, payment and entry would be: (Much worse / Worse / About the same / Better / Much better)
+\item What worries you about it? Pick any. (Losing my card / Privacy of Face ID / Someone else using my card / Having to deposit cash at the finance office / Queues if a reader stops working / Nothing worries me / Other)
+\item What is one thing you would change or add? (optional, open text)
+\end{enumerate}
+
+\section{Usability Test Tasks Built into the Prototype}\label{app:tasks}
+These tasks are scripted in the prototype's facilitator panel for the moderated test planned as future work. Each has a preset, an automatic success event and automatic error rules.
+
+\begin{center}
+\begin{tabularx}{\textwidth}{@{}l l l X@{}}
+\toprule
+Task & Req. & Role & Scenario read to the participant\\
+\midrule
+T1 & R1 & Walking student & You are walking into your 8:30 class. Mark your attendance.\\
+T2 & R2 & Walking student & The door asks for a quick Face ID check. Complete it.\\
+T3 & R3, R6 & Vendor staff & Charge this order to the student: 2 chai and 1 samosa.\\
+T4 & R7 & Print shop operator & Charge the student for the assignment print job.\\
+T5 & R8 & Finance staff & Zara Khan hands you Rs 1,000 in cash. Add it to her card.\\
+T6 & R5 & Driving student & You are driving into campus. Enter and get your receipt.\\
+T7 & R4, R10 & Driving student & You have entered. Looking at the sign, choose a row to park in.\\
+T8 & R9 & Student, then finance staff & Ali's card payment is declined at the canteen. Get cash onto his card at the Finance Office and finish paying.\\
+T9 & R8 & Finance staff & Pay the canteen what it is owed, in cash.\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+Planned session protocol: welcome and consent; explain that we test the design, not the person; ask the participant to think aloud; run T1, T2, T3, T6, T7 and T8 in that order (T6 before T7 because the car that enters is the one that parks), adding T4, T5 and T9 if time allows; give help only when the participant is stuck and record it; finish with the ten SUS items and two questions (``What was confusing?'' and ``On the failed check screen, what did you think it meant?''). Measures: task success (Success, Assisted, Fail), time from Start to the success event, error count, tap to confirmation latency for T3, and SUS against the benchmark of 68 \cite{bangor}.
+
+\section{Iteration Log}\label{app:log}
+\begin{center}
+\begin{tabularx}{\textwidth}{@{}l l X l@{}}
+\toprule
+Version & Trigger & Change & Req.\\
+\midrule
+v0 & Phase 1 concept & One card for attendance, payment and gate entry with one ledger; sign shows free spots & R1 to R5\\
+v1 & Supervisor feedback & Dummy bank between IBA and vendors; random authenticator for attendance & R2, R8\\
+v1.1 & Team design review & Random biometric check instead of a PIN; two attempts then Pending; sign keeps speed warning; row sensors and arriving count; Freeze card; ledger balance check; read-only print price; task presets & R2, R4, R7 to R10\\
+v2 & Post Phase 2 feedback & Face ID instead of fingerprint; bank removed after the canteen vendor's tax concern; cash top-up at Finance and cash payout to vendors & R2, R8\\
+v2.1 & Phase 3 inspection and checks & Face ID scan and Finance desk built into the prototype; fixed the confirmation dialog (Freeze card, vendor payout), speed warning above 20 km/h, gallery view and T8 scoring; all sixteen acceptance checks pass & R2, R4, R8, R9\\
+v3 (proposed) & Phase 3 evaluation & Clearer failed check wording; online top-up with cash backup; scheduled digital vendor payout (to confirm with vendor); sign row feedback; duplicate ledger row; SUS after any number of tasks & R2, R4, R8, R9\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\end{document}

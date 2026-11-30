@@ -1,0 +1,3330 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Three Taps – IBA Campus Card Prototype</title>
+<!--
+  ASSUMPTIONS:
+  1. No bank. Students add balance by depositing cash at the IBA Finance Office; finance staff record it
+     on the Finance desk screen. Finance pays vendors in cash for what they are owed.
+  2. Print Shop has three pre-loaded sample jobs (one per student).
+  3. The simulated clock does not auto-advance; facilitator sets it manually.
+  4. The roadside sign keeps a 20 km/h speed limit strip; above 20 km/h it flashes "SLOW DOWN".
+  5. Initial vendor cash paid out is Rs 0. Finance cash held = student balances + amounts owed to vendors.
+  6. An "Unknown Card" chip is provided for testing the unknown-card state.
+  7. When a sign row is clicked, the first IN_TRANSIT car session parks there.
+  8. Receipt numbers are global across all gate lanes.
+  9. Walk-in entry/exit creates simple sessions (no parking tracking).
+  10. Guard override panel is shown on the Gate screen when a car-lane denial occurs.
+  11. The Student App chip row switches the viewed student rather than simulating a tap.
+  12. For 25% biometric challenge mode, Math.random() is used (not fully deterministic);
+      facilitator controls (Force/Always) provide deterministic override.
+  13. T7 preset creates a pre-existing IN_TRANSIT session for the driving student.
+  14. T8 preset resets Ali's balance to Rs 80 and pre-loads a Rs 170 order.
+  15. The facilitator panel's "Load preset" also clears attendance and orders for clean task state.
+-->
+<style>
+/* ======== ROOT VARIABLES ======== */
+:root {
+  --bg: #f0f0f0;
+  --surface: #ffffff;
+  --text: #1a1a1a;
+  --text-muted: #707070;
+  --border: #cccccc;
+  --border-light: #e0e0e0;
+  --accent: #4a6fa5;
+  --accent-light: #dce6f2;
+  --success: #2d8a4e;
+  --success-bg: #e6f4ea;
+  --warning: #b8860b;
+  --warning-bg: #fff8e1;
+  --danger: #c62828;
+  --danger-bg: #fce8e6;
+  --pending: #6a5acd;
+  --pending-bg: #ede7f6;
+  --radius: 8px;
+  --radius-lg: 12px;
+  --shadow: 0 2px 8px rgba(0,0,0,0.08);
+}
+
+/* ======== RESET / BASE ======== */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html { font-size: 16px; }
+body {
+  font-family: Arial, Helvetica, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  min-height: 100vh;
+}
+button {
+  font-family: inherit;
+  cursor: pointer;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  border-radius: var(--radius);
+  padding: 10px 16px;
+  font-size: 14px;
+  min-height: 48px;
+  transition: background 0.15s, border-color 0.15s;
+}
+button:hover { background: #f5f5f5; border-color: #aaa; }
+button:active { background: #e8e8e8; }
+button:disabled { opacity: 0.45; cursor: not-allowed; }
+button.primary {
+  background: var(--accent);
+  color: #fff;
+  border-color: var(--accent);
+}
+button.primary:hover { background: #3d5f8f; }
+button.danger-btn { background: var(--danger); color: #fff; border-color: var(--danger); }
+button.danger-btn:hover { background: #a42020; }
+button.success-btn { background: var(--success); color: #fff; border-color: var(--success); }
+button.success-btn:hover { background: #236b3e; }
+button.warning-btn { background: var(--warning); color: #fff; border-color: var(--warning); }
+input, select, textarea {
+  font-family: inherit;
+  font-size: 14px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  min-height: 40px;
+}
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th, td { padding: 8px 10px; text-align: left; border-bottom: 1px solid var(--border-light); }
+th { background: #f7f7f7; font-weight: 600; position: sticky; top: 0; z-index: 1; }
+h1 { font-size: 20px; font-weight: 700; }
+h2 { font-size: 17px; font-weight: 600; }
+h3 { font-size: 15px; font-weight: 600; }
+.hidden { display: none !important; }
+
+/* ======== NAV BAR ======== */
+#nav {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 12px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+  flex-wrap: nowrap;
+}
+#nav button {
+  white-space: nowrap;
+  min-height: 40px;
+  padding: 6px 14px;
+  font-size: 13px;
+  border-radius: 20px;
+}
+#nav button.active {
+  background: var(--accent);
+  color: #fff;
+  border-color: var(--accent);
+}
+#nav .spacer { flex: 1; min-width: 8px; }
+#nav .nav-action { font-size: 12px; min-height: 36px; padding: 4px 12px; }
+
+/* ======== MAIN CONTAINER ======== */
+#main {
+  display: flex;
+  justify-content: center;
+  padding: 24px 12px;
+  min-height: calc(100vh - 56px);
+}
+
+/* ======== DEVICE FRAMES ======== */
+.device-frame {
+  background: var(--surface);
+  border: 2px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.frame-tablet { width: 780px; min-height: 560px; }
+.frame-phone { width: 375px; height: 760px; }
+.frame-landscape { width: 920px; min-height: 340px; }
+.frame-desktop { width: 960px; min-height: 520px; }
+.frame-gate { width: 960px; min-height: 520px; }
+
+.device-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 16px;
+  background: #f7f7f7;
+  border-bottom: 1px solid var(--border-light);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+.device-content {
+  flex: 1;
+  overflow-y: auto;
+  padding: 16px;
+  position: relative;
+}
+
+/* ======== CHIP ROW ======== */
+.chip-row {
+  display: flex;
+  gap: 8px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--border-light);
+  background: #fafafa;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.chip-row-label {
+  font-size: 11px;
+  color: var(--text-muted);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  margin-right: 4px;
+}
+.chip {
+  padding: 6px 16px;
+  border: 2px solid var(--border);
+  border-radius: 24px;
+  background: var(--surface);
+  cursor: pointer;
+  font-size: 13px;
+  min-height: 40px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: all 0.15s;
+  font-weight: 500;
+}
+.chip:hover { border-color: var(--accent); background: var(--accent-light); }
+.chip:active { transform: scale(0.96); }
+.chip-unknown { border-style: dashed; color: var(--text-muted); }
+
+/* ======== KIOSK DISPLAY ======== */
+.kiosk-display {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 40px 24px;
+  text-align: center;
+  min-height: 260px;
+}
+.kiosk-icon { font-size: 56px; margin-bottom: 16px; line-height: 1; }
+.kiosk-headline { font-size: 40px; font-weight: 700; line-height: 1.2; margin-bottom: 8px; }
+.kiosk-detail { font-size: 18px; color: var(--text-muted); margin-bottom: 8px; }
+.kiosk-action { font-size: 14px; color: var(--text-muted); margin-top: 12px; }
+
+/* Status colors */
+.status-ok { color: var(--success); }
+.status-ok .kiosk-icon { color: var(--success); }
+.status-warn { color: var(--warning); }
+.status-warn .kiosk-icon { color: var(--warning); }
+.status-err { color: var(--danger); }
+.status-err .kiosk-icon { color: var(--danger); }
+.status-pending { color: var(--pending); }
+.status-pending .kiosk-icon { color: var(--pending); }
+.status-idle { color: var(--text-muted); }
+
+.bg-success { background: var(--success-bg); }
+.bg-warning { background: var(--warning-bg); }
+.bg-danger { background: var(--danger-bg); }
+.bg-pending { background: var(--pending-bg); }
+
+/* ======== BADGE ======== */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  border-radius: 20px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.badge-ok { background: var(--success-bg); color: var(--success); border: 1px solid var(--success); }
+.badge-err { background: var(--danger-bg); color: var(--danger); border: 1px solid var(--danger); }
+.badge-warn { background: var(--warning-bg); color: var(--warning); border: 1px solid var(--warning); }
+.badge-info { background: var(--accent-light); color: var(--accent); border: 1px solid var(--accent); }
+.badge-neutral { background: #f0f0f0; color: var(--text-muted); border: 1px solid var(--border); }
+
+/* ======== STATUS CHIP (card status) ======== */
+.status-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 12px;
+  border-radius: 12px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.status-chip-active { background: var(--success-bg); color: var(--success); }
+.status-chip-frozen { background: var(--danger-bg); color: var(--danger); }
+
+/* ======== TILE ROW ======== */
+.tiles {
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 20px;
+}
+.tile {
+  flex: 1;
+  min-width: 180px;
+  padding: 16px;
+  background: #f9f9f9;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius);
+}
+.tile-label { font-size: 12px; color: var(--text-muted); font-weight: 600; text-transform: uppercase; margin-bottom: 4px; }
+.tile-value { font-size: 28px; font-weight: 700; }
+.tile-sub { font-size: 12px; color: var(--text-muted); margin-top: 4px; }
+
+/* ======== TABS ======== */
+.tab-bar {
+  display: flex;
+  gap: 0;
+  border-bottom: 2px solid var(--border-light);
+}
+.tab-btn {
+  padding: 10px 20px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: none;
+  font-weight: 600;
+  color: var(--text-muted);
+  min-height: 44px;
+  margin-bottom: -2px;
+  cursor: pointer;
+}
+.tab-btn.active {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+}
+
+/* ======== FINGERPRINT PAD ======== */
+.fingerprint-area {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+.fingerprint-pad {
+  width: 120px;
+  height: 120px;
+  border-radius: 50%;
+  background: #f0f0f0;
+  border: 3px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+.fingerprint-pad:hover { border-color: var(--accent); }
+.fingerprint-pad svg {
+  position: absolute;
+  top: -6px;
+  left: -6px;
+  width: 132px;
+  height: 132px;
+  transform: rotate(-90deg);
+}
+.fingerprint-pad svg circle.progress-ring {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 4;
+  stroke-dasharray: 395;
+  stroke-dashoffset: 395;
+  stroke-linecap: round;
+  transition: stroke-dashoffset 0.05s linear;
+}
+.fingerprint-emoji { font-size: 48px; z-index: 1; }
+
+/* ======== POS ======== */
+.pos-items {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.pos-item-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  min-height: 64px;
+  font-size: 14px;
+}
+.pos-item-btn .item-name { font-weight: 600; }
+.pos-item-btn .item-price { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+.order-list { margin-bottom: 16px; }
+.order-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border-light);
+}
+.order-row .qty-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.order-row .qty-btn {
+  width: 32px;
+  height: 32px;
+  min-height: 32px;
+  padding: 0;
+  font-size: 18px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.order-total {
+  display: flex;
+  justify-content: space-between;
+  padding: 12px 0;
+  font-size: 18px;
+  font-weight: 700;
+  border-top: 2px solid var(--text);
+}
+.customer-display {
+  background: #1a1a1a;
+  color: #ffffff;
+  padding: 16px;
+  border-radius: var(--radius);
+  text-align: center;
+  margin-top: 12px;
+  min-height: 60px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+.customer-display.cd-ok { background: #1b4332; }
+.customer-display.cd-err { background: #4a1515; }
+
+/* ======== PHONE APP ======== */
+.app-home { padding: 20px; }
+.app-balance-card {
+  background: #f5f5f5;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-lg);
+  padding: 24px;
+  text-align: center;
+  margin-bottom: 20px;
+}
+.app-balance-amount { font-size: 36px; font-weight: 700; margin: 8px 0; }
+.app-balance-label { font-size: 13px; color: var(--text-muted); }
+.app-actions { display: flex; flex-direction: column; gap: 10px; }
+.app-actions button { width: 100%; text-align: left; padding: 14px 16px; font-size: 15px; }
+.app-activity-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border-light);
+}
+.app-activity-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  flex-shrink: 0;
+}
+.app-activity-info { flex: 1; }
+.app-activity-info .act-title { font-weight: 600; font-size: 14px; }
+.app-activity-info .act-detail { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+.app-activity-info .act-time { font-size: 11px; color: var(--text-muted); margin-top: 2px; }
+.app-activity-amount { font-weight: 700; font-size: 14px; white-space: nowrap; }
+.topup-options {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+  margin-bottom: 16px;
+}
+.topup-options button { font-size: 16px; font-weight: 600; }
+.app-nav {
+  display: flex;
+  border-top: 1px solid var(--border-light);
+  background: #fafafa;
+}
+.app-nav button {
+  flex: 1;
+  border: none;
+  border-radius: 0;
+  padding: 10px;
+  font-size: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-height: 52px;
+  background: none;
+}
+.app-nav button.active { color: var(--accent); font-weight: 700; }
+.app-nav button .nav-icon { font-size: 20px; }
+
+/* ======== GATE ======== */
+.gate-lanes {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+}
+.gate-lane {
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius);
+  padding: 12px;
+  text-align: center;
+  min-height: 300px;
+  display: flex;
+  flex-direction: column;
+}
+.gate-lane-title {
+  font-weight: 700;
+  font-size: 14px;
+  padding: 8px;
+  background: #f5f5f5;
+  border-radius: var(--radius);
+  margin-bottom: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+.gate-display {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+}
+.gate-display .kiosk-headline { font-size: 20px; }
+.gate-display .kiosk-detail { font-size: 14px; }
+.gate-display .kiosk-icon { font-size: 36px; }
+.barrier-area {
+  height: 40px;
+  position: relative;
+  margin: 8px 0;
+  overflow: hidden;
+}
+.barrier-bar {
+  position: absolute;
+  bottom: 0;
+  left: 10%;
+  width: 80%;
+  height: 8px;
+  background: var(--danger);
+  border-radius: 4px;
+  transition: transform 0.8s ease-in-out;
+}
+.barrier-bar.open {
+  transform: translateY(-32px);
+  background: var(--success);
+}
+.receipt-card {
+  background: #fafafa;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+  padding: 12px;
+  font-size: 11px;
+  text-align: left;
+  margin-top: 8px;
+  font-family: monospace, Arial;
+  line-height: 1.6;
+  max-height: 200px;
+  overflow-y: auto;
+}
+.guard-override {
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid var(--warning);
+  border-radius: var(--radius);
+  background: var(--warning-bg);
+}
+.guard-override h4 { font-size: 12px; color: var(--warning); margin-bottom: 8px; text-transform: uppercase; }
+.guard-override .go-btns { display: flex; gap: 8px; margin-top: 8px; }
+.guard-override input { width: 100%; }
+
+/* ======== ROADSIDE SIGN ======== */
+.sign-frame {
+  background: #111111;
+  color: #ffffff;
+  border-radius: var(--radius);
+  overflow: hidden;
+  font-weight: 700;
+}
+.sign-speed-strip {
+  background: #cc0000;
+  color: #ffffff;
+  padding: 10px 20px;
+  font-size: 20px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.sign-speed-strip .speed-icon { font-size: 24px; }
+.sign-speed-strip { background: #8a6d00; }
+.sign-speed-strip.speeding { background: #cc0000; animation: speed-flash 0.8s steps(1) infinite; }
+@keyframes speed-flash { 50% { background: #111111; color: #ff4444; } }
+@media (prefers-reduced-motion: reduce) { .sign-speed-strip.speeding { animation: none; } }
+.sign-rows {
+  padding: 16px 24px;
+}
+.sign-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 16px;
+  border-bottom: 1px solid #333;
+  cursor: pointer;
+  transition: background 0.15s;
+  min-height: 72px;
+}
+.sign-row:hover { background: #222; }
+.sign-row:last-child { border-bottom: none; }
+.sign-row-letter { font-size: 72px; line-height: 1; min-width: 80px; }
+.sign-row-free { font-size: 72px; line-height: 1; min-width: 100px; text-align: center; }
+.sign-row-status { font-size: 24px; flex: 1; display: flex; align-items: center; gap: 8px; }
+.sign-row-arrow { font-size: 36px; }
+.sign-row.row-full { color: #ff4444; }
+.sign-row.row-full .sign-row-status { color: #ff4444; }
+.sign-row.row-few { color: #ffaa00; }
+.sign-row.row-few .sign-row-status { color: #ffaa00; }
+.sign-row.row-avail { color: #44ff44; }
+.sign-row.row-avail .sign-row-status { color: #44ff44; }
+.sign-footer {
+  padding: 10px 24px;
+  border-top: 1px solid #333;
+  font-size: 16px;
+  color: #aaa;
+}
+.lot-full-banner {
+  background: #cc0000;
+  color: #fff;
+  text-align: center;
+  padding: 16px;
+  font-size: 36px;
+  letter-spacing: 4px;
+}
+
+/* ======== PARKING SIM ======== */
+.parking-rows-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px;
+  margin-bottom: 20px;
+}
+.parking-row-card {
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius);
+  padding: 16px;
+}
+.parking-row-card h3 { margin-bottom: 8px; }
+.parking-bar {
+  height: 20px;
+  background: #e0e0e0;
+  border-radius: 10px;
+  overflow: hidden;
+  margin-bottom: 8px;
+}
+.parking-bar-fill {
+  height: 100%;
+  background: var(--accent);
+  border-radius: 10px;
+  transition: width 0.3s;
+}
+.parking-bar-fill.full { background: var(--danger); }
+.parking-bar-fill.few { background: var(--warning); }
+.parking-controls { display: flex; gap: 8px; margin-top: 8px; }
+.parking-controls button { flex: 1; font-size: 12px; min-height: 40px; }
+
+/* ======== FACILITATOR PANEL ======== */
+#facilitator {
+  position: fixed;
+  top: 0;
+  right: 0;
+  width: 380px;
+  height: 100vh;
+  background: var(--surface);
+  border-left: 2px solid var(--accent);
+  box-shadow: -4px 0 16px rgba(0,0,0,0.1);
+  z-index: 1000;
+  overflow-y: auto;
+  padding: 16px;
+  font-size: 13px;
+}
+#facilitator h2 { color: var(--accent); margin-bottom: 12px; font-size: 16px; }
+#facilitator h3 { margin: 12px 0 6px; font-size: 13px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.5px; }
+.fac-section {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border-light);
+}
+.fac-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+  flex-wrap: wrap;
+}
+.fac-row label { font-weight: 600; min-width: 80px; font-size: 12px; }
+.fac-row input, .fac-row select { flex: 1; min-width: 80px; min-height: 32px; font-size: 12px; }
+.fac-row button { min-height: 32px; font-size: 12px; padding: 4px 10px; }
+.fac-task-scenario {
+  background: #f9f9f9;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius);
+  padding: 10px;
+  margin: 8px 0;
+  font-style: italic;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.fac-timer {
+  font-size: 24px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+  margin: 8px 0;
+}
+.fac-results { max-height: 300px; overflow-y: auto; margin-top: 8px; }
+.fac-results table { font-size: 11px; }
+.fac-results th, .fac-results td { padding: 4px 6px; }
+
+/* ======== SUS ======== */
+.sus-form { padding: 16px; }
+.sus-item {
+  margin-bottom: 16px;
+  padding: 12px;
+  background: #f9f9f9;
+  border-radius: var(--radius);
+}
+.sus-item p { font-size: 14px; margin-bottom: 8px; }
+.sus-scale {
+  display: flex;
+  gap: 4px;
+  justify-content: space-between;
+}
+.sus-scale label {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.sus-scale input[type="radio"] { width: 20px; height: 20px; }
+.sus-score {
+  text-align: center;
+  font-size: 36px;
+  font-weight: 700;
+  color: var(--accent);
+  padding: 20px;
+}
+
+/* ======== GALLERY MODE ======== */
+.gallery-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 24px;
+  padding: 24px;
+}
+.gallery-item {
+  display: flex;
+  flex-direction: column;
+}
+.gallery-label {
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  color: var(--text-muted);
+  margin-bottom: 8px;
+}
+.gallery-item .device-frame {
+  width: 100% !important;
+  min-height: auto;
+  max-height: 480px;
+}
+.gallery-item .device-content { max-height: 400px; overflow-y: auto; }
+
+/* ======== FILTERS ======== */
+.filter-bar {
+  display: flex;
+  gap: 10px;
+  padding: 10px 0;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.filter-bar label { font-size: 12px; font-weight: 600; }
+
+/* ======== PRINT JOBS ======== */
+.print-job {
+  padding: 10px;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius);
+  margin-bottom: 8px;
+  cursor: pointer;
+  transition: border-color 0.15s;
+}
+.print-job:hover { border-color: var(--accent); }
+.print-job.selected { border-color: var(--accent); background: var(--accent-light); }
+.print-job-header { display: flex; justify-content: space-between; font-weight: 600; }
+.print-job-detail { font-size: 12px; color: var(--text-muted); margin-top: 4px; }
+
+/* ======== CONFIRM DIALOG ======== */
+.dialog-overlay {
+  position: fixed;
+  top: 0; left: 0; right: 0; bottom: 0;
+  background: rgba(0,0,0,0.4);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 2000;
+}
+.dialog-box {
+  background: var(--surface);
+  border-radius: var(--radius-lg);
+  padding: 24px;
+  max-width: 400px;
+  width: 90%;
+  box-shadow: 0 8px 32px rgba(0,0,0,0.2);
+}
+.dialog-box h3 { margin-bottom: 12px; }
+.dialog-box p { margin-bottom: 16px; color: var(--text-muted); }
+.dialog-btns { display: flex; gap: 8px; justify-content: flex-end; }
+
+/* ======== VENDOR FOOTER ======== */
+.vendor-footer {
+  display: flex;
+  justify-content: space-between;
+  padding: 10px 16px;
+  border-top: 1px solid var(--border-light);
+  background: #fafafa;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.vendor-footer strong { color: var(--text); }
+
+/* ======== MISC ======== */
+.scroll-table { max-height: 300px; overflow-y: auto; }
+.text-center { text-align: center; }
+.mb-8 { margin-bottom: 8px; }
+.mb-16 { margin-bottom: 16px; }
+.mt-8 { margin-top: 8px; }
+.mt-16 { margin-top: 16px; }
+.flex-between { display: flex; justify-content: space-between; align-items: center; }
+.gap-8 { gap: 8px; }
+.inline-flex { display: inline-flex; align-items: center; gap: 4px; }
+
+/* Processing animation */
+@keyframes pulse-opacity {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.4; }
+}
+.processing { animation: pulse-opacity 0.8s ease-in-out infinite; }
+
+/* Override field */
+.override-field {
+  opacity: 0.5;
+  position: relative;
+}
+.override-label {
+  font-size: 10px;
+  color: var(--text-muted);
+  font-style: italic;
+}
+</style>
+</head>
+<body>
+
+<!-- ============ NAV BAR ============ -->
+<nav id="nav">
+  <button class="active" onclick="switchScreen('door')">🚪 Door</button>
+  <button onclick="switchScreen('roll')">📋 Roll</button>
+  <button onclick="switchScreen('pos')">🏪 POS</button>
+  <button onclick="switchScreen('app')">📱 App</button>
+  <button onclick="switchScreen('gate')">🚗 Gate</button>
+  <button onclick="switchScreen('sign')">🅿️ Sign</button>
+  <button id="nav-parking" class="hidden" onclick="switchScreen('parking')">⚙️ Parking Sim</button>
+  <button onclick="switchScreen('finance')">🏛️ Finance</button>
+  <button onclick="switchScreen('ledger')">📒 Ledger</button>
+  <span class="spacer"></span>
+  <button class="nav-action" id="mute-btn" onclick="toggleMute()" title="Toggle sound">🔊</button>
+  <button class="nav-action" onclick="resetAll()" title="Reset all data">↺ Reset</button>
+</nav>
+
+<!-- ============ MAIN CONTENT ============ -->
+<main id="main">
+
+  <!-- ======== 1. DOOR READER ======== -->
+  <section id="screen-door" class="screen">
+    <div class="device-frame frame-tablet">
+      <div class="device-header">
+        <span>DOOR READER — TABLET</span>
+        <span id="door-clock">08:20</span>
+      </div>
+      <div class="device-content">
+        <div style="text-align:center; margin-bottom:8px;">
+          <h2>HCI</h2>
+          <p style="color:var(--text-muted)">Room MCS-204, 8:30 class</p>
+        </div>
+        <div id="door-display" class="kiosk-display status-idle">
+          <div class="kiosk-icon">📱</div>
+          <div class="kiosk-headline" style="font-size:28px">Tap your card</div>
+        </div>
+        <div id="door-biometric" class="hidden">
+          <div class="fingerprint-area">
+            <p style="font-size:16px; margin-bottom:16px; font-weight:600;">Quick check: look at the camera for Face ID</p>
+            <div class="fingerprint-pad" id="fp-pad" role="button" tabindex="0" aria-label="Start Face ID scan"
+                 onclick="fpStart(event)" onkeydown="if(event.key==='Enter'||event.key===' ')fpStart(event)">
+              <svg viewBox="0 0 132 132">
+                <circle cx="66" cy="66" r="63" fill="none" stroke="#e0e0e0" stroke-width="4"/>
+                <circle id="fp-progress" class="progress-ring" cx="66" cy="66" r="63"/>
+              </svg>
+              <span class="fingerprint-emoji">🙂</span>
+            </div>
+            <p id="fp-status" style="margin-top:12px; font-size:14px; color:var(--text-muted);">Tap the camera and hold still</p>
+          </div>
+        </div>
+      </div>
+      <div class="chip-row">
+        <span class="chip-row-label">Student taps card:</span>
+        <button class="chip" onclick="doorTap('zara')">📇 Zara Khan</button>
+        <button class="chip" onclick="doorTap('hamza')">📇 Hamza Ali</button>
+        <button class="chip" onclick="doorTap('ali')">📇 Ali Raza</button>
+        <button class="chip chip-unknown" onclick="doorTap('unknown')">❓ Unknown</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======== 2. INSTRUCTOR ROLL ======== -->
+  <section id="screen-roll" class="screen hidden">
+    <div class="device-frame frame-tablet">
+      <div class="device-header">
+        <span>INSTRUCTOR ROLL — TABLET</span>
+        <span>HCI — Room MCS-204</span>
+      </div>
+      <div class="device-content">
+        <h2 class="mb-16">Attendance Roll</h2>
+        <table id="roll-table">
+          <thead>
+            <tr><th>Student</th><th>Time</th><th>Status</th><th>Verified</th><th>Actions</th></tr>
+          </thead>
+          <tbody id="roll-body"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======== 3. VENDOR POS ======== -->
+  <section id="screen-pos" class="screen hidden">
+    <div class="device-frame frame-tablet">
+      <div class="device-header">
+        <span>VENDOR POS — TABLET</span>
+        <span id="pos-vendor-name">Canteen</span>
+      </div>
+      <div class="device-content" style="padding:0;">
+        <div class="tab-bar">
+          <button class="tab-btn active" onclick="switchPosTab('canteen')">Canteen</button>
+          <button class="tab-btn" onclick="switchPosTab('printshop')">Print Shop</button>
+        </div>
+        <div style="padding:16px;">
+          <!-- Canteen tab -->
+          <div id="pos-canteen">
+            <div id="pos-canteen-order-area">
+              <div class="pos-items">
+                <button class="pos-item-btn" onclick="addCanteenItem('Chai',60)"><span class="item-name">☕ Chai</span><span class="item-price">Rs 60</span></button>
+                <button class="pos-item-btn" onclick="addCanteenItem('Samosa',50)"><span class="item-name">🥟 Samosa</span><span class="item-price">Rs 50</span></button>
+                <button class="pos-item-btn" onclick="addCanteenItem('Sandwich',220)"><span class="item-name">🥪 Sandwich</span><span class="item-price">Rs 220</span></button>
+                <button class="pos-item-btn" onclick="addCanteenItem('Biryani',350)"><span class="item-name">🍛 Biryani</span><span class="item-price">Rs 350</span></button>
+              </div>
+              <div id="canteen-order-list" class="order-list"></div>
+              <div id="canteen-order-total" class="order-total hidden">
+                <span>Total</span><span id="canteen-total-val">Rs 0</span>
+              </div>
+              <button id="canteen-charge-btn" class="primary" style="width:100%;margin-top:8px;" onclick="posCharge('canteen')" disabled>Charge</button>
+              <button id="canteen-cancel-btn" class="hidden" style="width:100%;margin-top:8px;" onclick="posCancel('canteen')">Cancel</button>
+            </div>
+            <div id="pos-canteen-waiting" class="kiosk-display hidden processing">
+              <div class="kiosk-icon">📱</div>
+              <div class="kiosk-headline" style="font-size:22px;">Waiting for card</div>
+            </div>
+            <div id="pos-canteen-result" class="kiosk-display hidden"></div>
+          </div>
+
+          <!-- Print Shop tab -->
+          <div id="pos-printshop" class="hidden">
+            <h3 class="mb-8">Print Queue</h3>
+            <div id="print-jobs-list"></div>
+            <div id="print-selected" class="hidden" style="margin-top:12px; padding:12px; background:#f7f7f7; border-radius:8px;">
+              <div class="flex-between mb-8">
+                <span><strong>Total:</strong></span>
+                <span id="print-total" style="font-size:18px; font-weight:700;"></span>
+              </div>
+              <div class="override-field mb-8">
+                <label class="override-label">Override price — Supervisor only</label>
+                <input type="number" disabled style="width:100%; opacity:0.5;">
+              </div>
+              <button id="print-charge-btn" class="primary" style="width:100%;" onclick="posCharge('printshop')">Charge</button>
+              <button id="print-cancel-btn" class="hidden" style="width:100%;margin-top:8px;" onclick="posCancel('printshop')">Cancel</button>
+            </div>
+            <div id="pos-print-waiting" class="kiosk-display hidden processing">
+              <div class="kiosk-icon">📱</div>
+              <div class="kiosk-headline" style="font-size:22px;">Waiting for card</div>
+            </div>
+            <div id="pos-print-result" class="kiosk-display hidden"></div>
+          </div>
+
+          <!-- Customer Display -->
+          <div id="pos-customer-display" class="customer-display">
+            <span style="font-size:13px; opacity:0.6;">Customer Display</span>
+          </div>
+        </div>
+      </div>
+      <div class="vendor-footer">
+        <span>Today's total: <strong id="pos-today-total">Rs 0</strong></span>
+        <span>Owed by Finance: <strong id="pos-awaiting">Rs 0</strong></span>
+      </div>
+      <div class="chip-row">
+        <span class="chip-row-label">Student taps card:</span>
+        <button class="chip" onclick="posTap('zara')">📇 Zara Khan</button>
+        <button class="chip" onclick="posTap('hamza')">📇 Hamza Ali</button>
+        <button class="chip" onclick="posTap('ali')">📇 Ali Raza</button>
+        <button class="chip chip-unknown" onclick="posTap('unknown')">❓ Unknown</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======== 4. STUDENT APP ======== -->
+  <section id="screen-app" class="screen hidden">
+    <div class="device-frame frame-phone" style="margin:0 auto;">
+      <div class="device-header">
+        <span>STUDENT APP — PHONE</span>
+        <select id="app-student-select" onchange="switchAppStudent(this.value)" style="min-height:28px; font-size:11px; padding:2px 6px;">
+          <option value="zara">Zara Khan</option>
+          <option value="hamza">Hamza Ali</option>
+          <option value="ali">Ali Raza</option>
+        </select>
+      </div>
+      <div class="device-content" id="app-content" style="padding:0;">
+        <!-- dynamically rendered -->
+      </div>
+      <div class="app-nav" id="app-nav">
+        <button class="active" onclick="switchAppTab('home')"><span class="nav-icon">🏠</span>Home</button>
+        <button onclick="switchAppTab('activity')"><span class="nav-icon">📜</span>Activity</button>
+        <button onclick="switchAppTab('topup')"><span class="nav-icon">💵</span>Add balance</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======== 5. GATE ======== -->
+  <section id="screen-gate" class="screen hidden">
+    <div class="device-frame frame-gate">
+      <div class="device-header">
+        <span>IBA MAIN GATE</span>
+        <span>THREE TAPS Campus Entry</span>
+      </div>
+      <div class="device-content" style="padding:8px;">
+        <div class="gate-lanes">
+          <!-- Car Lane -->
+          <div class="gate-lane">
+            <div class="gate-lane-title">🚗 Car Lane</div>
+            <div id="gate-car-display" class="gate-display status-idle">
+              <div class="kiosk-icon" style="font-size:32px;">📱</div>
+              <div class="kiosk-headline">Tap your card</div>
+            </div>
+            <div class="barrier-area"><div id="gate-barrier" class="barrier-bar"></div></div>
+            <div id="gate-receipt" class="hidden"></div>
+            <div id="gate-guard" class="guard-override hidden">
+              <h4>⚠ Guard Override</h4>
+              <input type="text" id="guard-note" placeholder="Note (reason)">
+              <div class="go-btns">
+                <button class="success-btn" onclick="guardOverride(true)" style="flex:1;">Allow with note</button>
+                <button class="danger-btn" onclick="guardOverride(false)" style="flex:1;">Deny</button>
+              </div>
+            </div>
+          </div>
+          <!-- Walk-in Lane -->
+          <div class="gate-lane">
+            <div class="gate-lane-title">🚶 Walk-in Lane</div>
+            <div id="gate-walk-display" class="gate-display status-idle">
+              <div class="kiosk-icon" style="font-size:32px;">📱</div>
+              <div class="kiosk-headline">Tap your card</div>
+            </div>
+          </div>
+          <!-- Exit Lane -->
+          <div class="gate-lane">
+            <div class="gate-lane-title">🚪 Exit Lane</div>
+            <div id="gate-exit-display" class="gate-display status-idle">
+              <div class="kiosk-icon" style="font-size:32px;">📱</div>
+              <div class="kiosk-headline">Tap your card</div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="chip-row">
+        <span class="chip-row-label">Student taps card:</span>
+        <button class="chip" onclick="gateTap('zara','car')">🚗 Zara</button>
+        <button class="chip" onclick="gateTap('hamza','car')">🚗 Hamza</button>
+        <button class="chip" onclick="gateTap('ali','car')">🚗 Ali</button>
+        <button class="chip" onclick="gateTap('zara','walk')">🚶 Zara</button>
+        <button class="chip" onclick="gateTap('hamza','walk')">🚶 Hamza</button>
+        <button class="chip" onclick="gateTap('ali','walk')">🚶 Ali</button>
+        <button class="chip" onclick="gateTap('zara','exit')">↩ Zara</button>
+        <button class="chip" onclick="gateTap('hamza','exit')">↩ Hamza</button>
+        <button class="chip" onclick="gateTap('ali','exit')">↩ Ali</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======== 6. ROADSIDE SIGN ======== -->
+  <section id="screen-sign" class="screen hidden">
+    <div class="device-frame frame-landscape">
+      <div class="device-header">
+        <span>ROADSIDE PARKING SIGN — LANDSCAPE</span>
+      </div>
+      <div class="device-content" style="padding:0;">
+        <div class="sign-frame">
+          <div class="sign-speed-strip" id="sign-speed-strip">
+            <span class="speed-icon">⚠</span>
+            <span id="sign-speed-text">SPEED LIMIT 20 km/h</span>
+            <span id="sign-speed-val" style="margin-left:auto; font-size:14px;"></span>
+          </div>
+          <div id="sign-lot-full" class="lot-full-banner hidden">⛔ LOT FULL</div>
+          <div class="sign-rows" id="sign-rows-container">
+            <!-- rendered by JS -->
+          </div>
+          <div class="sign-footer" id="sign-footer">0 cars arriving</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======== 7. PARKING SIMULATION ======== -->
+  <section id="screen-parking" class="screen hidden">
+    <div class="device-frame frame-desktop">
+      <div class="device-header">
+        <span>PARKING SIMULATION — FACILITATOR ONLY</span>
+      </div>
+      <div class="device-content">
+        <p style="font-size:12px; color:var(--text-muted); margin-bottom:12px;">
+          Assumption: each row has an entry/exit sensor that updates occupied counts; the gate cannot see rows.
+        </p>
+        <div class="parking-rows-grid" id="parking-rows-ui">
+          <!-- rendered by JS -->
+        </div>
+        <h3 class="mb-8">Vehicle Sessions</h3>
+        <div class="scroll-table">
+          <table>
+            <thead><tr><th>Plate</th><th>Student</th><th>State</th><th>Row</th></tr></thead>
+            <tbody id="parking-sessions-body"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======== 8. FINANCE DESK ======== -->
+  <section id="screen-finance" class="screen hidden">
+    <div class="device-frame frame-desktop">
+      <div class="device-header">
+        <span>IBA FINANCE OFFICE — DESKTOP</span>
+        <span>Cash deposits and vendor payouts</span>
+      </div>
+      <div class="device-content">
+        <div class="tiles" id="finance-tiles">
+          <!-- rendered by JS -->
+        </div>
+        <h3 class="mb-8">Record a cash deposit</h3>
+        <div style="padding:12px; border:1px solid var(--border-light); border-radius:var(--radius); margin-bottom:20px;">
+          <div class="fac-row" style="margin-bottom:10px;">
+            <label for="deposit-student" style="font-weight:600; min-width:80px;">Student</label>
+            <select id="deposit-student" style="flex:1;">
+              <option value="zara">Zara Khan</option>
+              <option value="hamza">Hamza Ali</option>
+              <option value="ali">Ali Raza</option>
+            </select>
+          </div>
+          <div class="topup-options" style="grid-template-columns: repeat(4, 1fr);">
+            <button onclick="setDepositAmount(500)">Rs 500</button>
+            <button onclick="setDepositAmount(1000)">Rs 1,000</button>
+            <button onclick="setDepositAmount(2000)">Rs 2,000</button>
+            <button onclick="document.getElementById('deposit-amount').focus()">Other</button>
+          </div>
+          <div class="fac-row">
+            <label for="deposit-amount" style="font-weight:600; min-width:80px;">Cash (Rs)</label>
+            <input type="number" id="deposit-amount" min="1" placeholder="Amount received" style="flex:1;">
+            <button class="primary" onclick="recordDeposit()">Record deposit</button>
+          </div>
+          <p id="deposit-msg" style="font-size:13px; margin-top:8px;"></p>
+        </div>
+        <h3 class="mb-8">Vendor payouts (cash)</h3>
+        <table class="mb-16">
+          <thead><tr><th>Vendor</th><th>Owed</th><th>Paid out</th><th>Action</th></tr></thead>
+          <tbody id="finance-vendor-body"></tbody>
+        </table>
+        <h3 class="mb-8">Payout history</h3>
+        <div class="scroll-table">
+          <table>
+            <thead><tr><th>Time</th><th>Vendor</th><th>Amount</th></tr></thead>
+            <tbody id="finance-payout-body"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======== 9. LEDGER LOG ======== -->
+  <section id="screen-ledger" class="screen hidden">
+    <div class="device-frame frame-desktop">
+      <div class="device-header">
+        <span>LEDGER LOG — FINANCE VIEW</span>
+        <span id="ledger-count">0 entries</span>
+      </div>
+      <div class="device-content" style="padding:8px 16px;">
+        <div class="filter-bar">
+          <label>Type:</label>
+          <select id="ledger-filter-type" onchange="renderLedger()">
+            <option value="">All</option>
+            <option value="TOPUP">TOPUP</option>
+            <option value="PURCHASE">PURCHASE</option>
+            <option value="ATTENDANCE">ATTENDANCE</option>
+            <option value="ENTRY">ENTRY</option>
+            <option value="EXIT">EXIT</option>
+            <option value="SETTLEMENT">SETTLEMENT</option>
+            <option value="FREEZE">FREEZE</option>
+          </select>
+          <label>Student:</label>
+          <select id="ledger-filter-student" onchange="renderLedger()">
+            <option value="">All</option>
+            <option value="zara">Zara Khan</option>
+            <option value="hamza">Hamza Ali</option>
+            <option value="ali">Ali Raza</option>
+          </select>
+        </div>
+        <div class="scroll-table" style="max-height:400px;">
+          <table>
+            <thead>
+              <tr><th>#</th><th>Time</th><th>Student</th><th>Type</th><th>Amount</th><th>Place</th><th>Status</th><th>Note</th></tr>
+            </thead>
+            <tbody id="ledger-body"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<!-- ============ DIALOG OVERLAY ============ -->
+<div id="dialog-overlay" class="dialog-overlay hidden">
+  <div class="dialog-box">
+    <h3 id="dialog-title"></h3>
+    <p id="dialog-msg"></p>
+    <div class="dialog-btns" id="dialog-btns"></div>
+  </div>
+</div>
+
+<!-- ============ FACILITATOR PANEL ============ -->
+<aside id="facilitator" class="hidden">
+  <h2>⚙ Facilitator Panel</h2>
+  <p style="font-size:11px; color:var(--text-muted); margin-bottom:8px;">Press <kbd>F</kbd> to toggle</p>
+
+  <div class="fac-section">
+    <h3>Participant</h3>
+    <div class="fac-row">
+      <label>ID:</label>
+      <input type="text" id="fac-participant-id" placeholder="P01">
+    </div>
+  </div>
+
+  <div class="fac-section">
+    <h3>Task Mode</h3>
+    <div class="fac-row">
+      <label>Task:</label>
+      <select id="fac-task-select" onchange="selectTask()">
+        <option value="">— Select —</option>
+        <option value="T1">T1: Attendance (walk-in)</option>
+        <option value="T2">T2: Face ID check</option>
+        <option value="T3">T3: Charge order</option>
+        <option value="T4">T4: Print job charge</option>
+        <option value="T5">T5: Record Rs 1,000 deposit</option>
+        <option value="T6">T6: Drive in, get receipt</option>
+        <option value="T7">T7: Choose parking row</option>
+        <option value="T8">T8: Declined → fix → pay</option>
+        <option value="T9">T9: Pay canteen in cash</option>
+      </select>
+    </div>
+    <div id="fac-task-scenario" class="fac-task-scenario hidden"></div>
+    <div class="fac-row">
+      <button onclick="loadTaskPreset()" style="flex:1;">📋 Load preset</button>
+      <button id="fac-start-btn" onclick="startTask()" class="primary" style="flex:1;" disabled>▶ Start</button>
+    </div>
+    <div class="fac-timer" id="fac-timer">0.000s</div>
+    <div class="fac-row">
+      <button onclick="markFail()" class="danger-btn" style="flex:1;">✗ Mark fail</button>
+      <button onclick="addError()" class="warning-btn" style="flex:1;">+Error</button>
+    </div>
+    <div class="fac-row">
+      <label>Notes:</label>
+      <textarea id="fac-notes" rows="2" style="flex:1;"></textarea>
+    </div>
+  </div>
+
+  <div class="fac-section">
+    <h3>Controls</h3>
+    <div class="fac-row">
+      <label>Clock:</label>
+      <input type="time" id="fac-clock" value="08:20" onchange="setClock(this.value)">
+    </div>
+    <div class="fac-row">
+      <label>Challenge:</label>
+      <select id="fac-challenge" onchange="state.challengeSetting=this.value">
+        <option value="25">25% (default)</option>
+        <option value="off">Off</option>
+        <option value="always">Always</option>
+      </select>
+    </div>
+    <div class="fac-row">
+      <button id="fac-force-challenge" onclick="forceNextChallenge()">Force challenge on next tap</button>
+      <span id="fac-force-indicator" class="hidden badge badge-warn">FORCED</span>
+    </div>
+    <div class="fac-row">
+      <label>Face ID:</label>
+      <select id="fac-sensor">
+        <option value="match">Recognised</option>
+        <option value="nomatch">Not recognised</option>
+        <option value="error">Camera error</option>
+      </select>
+    </div>
+    <div class="fac-row">
+      <label>Sticker:</label>
+      <select id="fac-sticker">
+        <option value="match">Detected, matches</option>
+        <option value="notfound">Not detected</option>
+        <option value="mismatch">Belongs to another</option>
+      </select>
+    </div>
+    <div class="fac-row">
+      <label>Speed:</label>
+      <input type="range" id="fac-speed" min="0" max="60" value="20" oninput="setSpeed(this.value)" style="flex:1;">
+      <span id="fac-speed-val">20 km/h</span>
+    </div>
+    <div class="fac-row">
+      <label>Screen:</label>
+      <select id="fac-screen" onchange="switchScreen(this.value)">
+        <option value="door">Door Reader</option>
+        <option value="roll">Roll</option>
+        <option value="pos">POS</option>
+        <option value="app">App</option>
+        <option value="gate">Gate</option>
+        <option value="sign">Sign</option>
+        <option value="parking">Parking Sim</option>
+        <option value="finance">Finance</option>
+        <option value="ledger">Ledger</option>
+      </select>
+    </div>
+    <div class="fac-row">
+      <button onclick="resetAll()" style="flex:1;">↺ Reset All</button>
+    </div>
+  </div>
+
+  <div class="fac-section">
+    <h3>Results</h3>
+    <div class="fac-results" id="fac-results"></div>
+    <div class="fac-row mt-8">
+      <button onclick="copyResultsCSV()" style="flex:1;">📋 Copy as CSV</button>
+    </div>
+  </div>
+
+  <div class="fac-section" id="fac-sus-section" class="hidden">
+    <h3>SUS Questionnaire</h3>
+    <div id="fac-sus-content"></div>
+  </div>
+</aside>
+
+<!-- ============ JAVASCRIPT ============ -->
+<script>
+// ========================================================
+// DATA & STATE
+// ========================================================
+
+const STUDENTS_INIT = [
+  { id: 'zara', name: 'Zara Khan', mode: 'walk', balance: 1200, faceId: true, cardActive: true, frozen: false, sticker: null },
+  { id: 'hamza', name: 'Hamza Ali', mode: 'drive', balance: 650, faceId: true, cardActive: true, frozen: false, sticker: 'KHI-4821' },
+  { id: 'ali', name: 'Ali Raza', mode: 'walk', balance: 80, faceId: true, cardActive: true, frozen: false, sticker: null }
+];
+
+const VENDORS_INIT = {
+  canteen: { name: 'Canteen', payable: 3200, paidOut: 0, todayTotal: 0 },
+  printshop: { name: 'Print Shop', payable: 1100, paidOut: 0, todayTotal: 0 }
+};
+
+const PARKING_INIT = {
+  A: { capacity: 20, occupied: 18 },
+  B: { capacity: 30, occupied: 22 },
+  C: { capacity: 25, occupied: 25 },
+  D: { capacity: 15, occupied: 6 }
+};
+
+const PRINT_JOBS_INIT = [
+  { id: 'PJ001', student: 'ali', file: 'HCI_Assignment_1.pdf', pages: 12, colorType: 'bw' },
+  { id: 'PJ002', student: 'hamza', file: 'Marketing_Slides.pptx', pages: 8, colorType: 'color' },
+  { id: 'PJ003', student: 'zara', file: 'Statistics_Report.pdf', pages: 25, colorType: 'bw' }
+];
+
+const CANTEEN_ITEMS = [
+  { name: 'Chai', price: 60 },
+  { name: 'Samosa', price: 50 },
+  { name: 'Sandwich', price: 220 },
+  { name: 'Biryani', price: 350 }
+];
+
+const TASKS = {
+  T1: { id: 'T1', req: 'R1', role: 'Walking student', scenario: 'You are walking into your 8:30 class. Mark your attendance.', successType: 'ATTENDANCE', successStatus: 'OK', screen: 'door', autoErrors: ['ATTENDANCE_DENIED'] },
+  T2: { id: 'T2', req: 'R2', role: 'Walking student', scenario: 'The door asks for a quick Face ID check. Complete it.', successType: 'ATTENDANCE', successStatus: 'OK', successNote: 'Verified', screen: 'door', autoErrors: ['BIO_FAIL'] },
+  T3: { id: 'T3', req: 'R3, R6', role: 'Vendor staff', scenario: 'Charge this order to the student: 2 chai and 1 samosa.', successType: 'PURCHASE', successStatus: 'OK', screen: 'pos', autoErrors: ['PURCHASE_DENIED', 'CHARGE_CANCEL'], trackLatency: true },
+  T4: { id: 'T4', req: 'R7', role: 'Print shop operator', scenario: 'Charge the student for the assignment print job.', successType: 'PURCHASE', successStatus: 'OK', successPlace: 'Print Shop', screen: 'pos', autoErrors: ['PURCHASE_DENIED'] },
+  T5: { id: 'T5', req: 'R8', role: 'Finance staff', scenario: 'Zara Khan hands you Rs 1,000 in cash. Add it to her card.', successType: 'TOPUP', successStatus: 'OK', successStudent: 'zara', successAmount: 1000, screen: 'finance', autoErrors: ['TOPUP_WRONG'] },
+  T6: { id: 'T6', req: 'R5', role: 'Driving student', scenario: 'You are driving into campus. Enter and get your receipt.', successType: 'ENTRY', successStatus: 'OK', screen: 'gate', autoErrors: ['ENTRY_DENIED'] },
+  T7: { id: 'T7', req: 'R4, R10', role: 'Driving student', scenario: 'You have entered. Looking at the sign, choose a row to park in.', successType: 'PARK_OK', screen: 'sign', autoErrors: ['PARK_FULL'] },
+  T8: { id: 'T8', req: 'R9', role: 'Student, then finance staff', scenario: 'Ali\'s card payment is declined at the canteen. Get cash onto his card at the Finance Office and finish paying.', successType: 'PURCHASE', successStatus: 'OK', screen: 'pos', autoErrors: ['PURCHASE_DENIED'] },
+  T9: { id: 'T9', req: 'R8', role: 'Finance staff', scenario: 'Pay the canteen what it is owed, in cash.', successType: 'SETTLEMENT', successStatus: 'OK', successPlace: 'Canteen', screen: 'finance', autoErrors: ['SETTLEMENT_WRONG'] }
+};
+
+const SUS_ITEMS = [
+  'I think that I would like to use this system frequently.',
+  'I found the system unnecessarily complex.',
+  'I thought the system was easy to use.',
+  'I think that I would need the support of a technical person to be able to use this system.',
+  'I found the various functions in this system were well integrated.',
+  'I thought there was too much inconsistency in this system.',
+  'I would imagine that most people would learn to use this system very quickly.',
+  'I found the system very cumbersome to use.',
+  'I felt very confident using the system.',
+  'I needed to learn a lot of things before I could get going with this system.'
+];
+
+// ---- Mutable state ----
+let state = {};
+function initState() {
+  state = {
+    students: JSON.parse(JSON.stringify(STUDENTS_INIT)),
+    vendors: JSON.parse(JSON.stringify(VENDORS_INIT)),
+    parking: JSON.parse(JSON.stringify(PARKING_INIT)),
+    printJobs: JSON.parse(JSON.stringify(PRINT_JOBS_INIT)),
+    ledger: [],
+    ledgerId: 1,
+    receiptCounter: 0,
+    financeCash: 6230,
+    clock: '08:20',
+    challengeSetting: '25',
+    forceChallenge: false,
+    speed: 20,
+    muted: false,
+    currentScreen: 'door',
+    attendance: {},   // { studentId: { time, status, verified, note } }
+    sessions: [],     // parking/gate sessions
+    canteenOrder: [], // { name, price, qty }
+    printSelectedJob: null,
+    posState: { canteen: 'order', printshop: 'order' }, // order | waiting | result
+    posTab: 'canteen',
+    appStudent: 'zara',
+    appTab: 'home',
+    returnToPos: false, // came to Finance from a declined canteen payment
+    gateCarState: 'idle',      // idle | waiting_sticker | result
+    gateCarPending: null,      // student id waiting for sticker check
+    gateDeniedStudent: null,   // student id for guard override
+    facilitatorVisible: false,
+    taskActive: false,
+    taskId: null,
+    taskStartTime: null,
+    taskTimerInterval: null,
+    taskErrors: 0,
+    taskTapTime: null,  // for tap-to-confirm latency
+    taskLatency: null,
+    results: [],
+    susShown: false,
+    doorResetTimeout: null,
+    posResetTimeout: null,
+    gateResetTimeouts: { car: null, walk: null, exit: null },
+    biometricActive: false,
+    biometricStudent: null,
+    biometricAttempts: 0
+  };
+}
+
+// ========================================================
+// AUDIO
+// ========================================================
+let audioCtx = null;
+function getAudioCtx() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  return audioCtx;
+}
+function playTone(freq, duration, type) {
+  if (state.muted) return;
+  try {
+    const ctx = getAudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type || 'sine';
+    osc.frequency.value = freq;
+    gain.gain.value = 0.15;
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + duration);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + duration);
+  } catch(e) { /* ignore audio errors */ }
+}
+function beepSuccess() { playTone(880, 0.15, 'sine'); setTimeout(() => playTone(1100, 0.2, 'sine'), 150); }
+function beepError() { playTone(220, 0.3, 'square'); }
+function toggleMute() {
+  state.muted = !state.muted;
+  document.getElementById('mute-btn').textContent = state.muted ? '🔇' : '🔊';
+}
+
+// ========================================================
+// UTILITY
+// ========================================================
+function getStudent(id) { return state.students.find(s => s.id === id); }
+function studentName(id) { const s = getStudent(id); return s ? s.name : 'Unknown'; }
+function formatRs(n) { return 'Rs ' + n.toLocaleString(); }
+function clockMinutes(t) {
+  const [h, m] = (t || state.clock).split(':').map(Number);
+  return h * 60 + m;
+}
+function clockDisplay(t) { return t || state.clock; }
+function genId() { return state.ledgerId++; }
+
+// ========================================================
+// LEDGER
+// ========================================================
+function addLedger(studentId, type, amount, place, status, note) {
+  const entry = {
+    id: genId(),
+    time: state.clock,
+    student: studentId,
+    type: type,
+    amount: amount || 0,
+    place: place || '',
+    status: status,
+    note: note || ''
+  };
+  state.ledger.push(entry);
+  renderLedger();
+  // Task auto-detection
+  checkTaskSuccess(entry);
+  return entry;
+}
+
+// ========================================================
+// MONEY RULE
+// ========================================================
+function sumStudentBalances() { return state.students.reduce((s, st) => s + st.balance, 0); }
+function sumVendorPayables() { return Object.values(state.vendors).reduce((s, v) => s + v.payable, 0); }
+function moneyRuleOk() { return state.financeCash === sumStudentBalances() + sumVendorPayables(); }
+
+// ========================================================
+// SCREEN SWITCHING
+// ========================================================
+function switchScreen(id) {
+  state.currentScreen = id;
+  document.querySelectorAll('.screen').forEach(s => s.classList.add('hidden'));
+  const el = document.getElementById('screen-' + id);
+  if (el) el.classList.remove('hidden');
+  // nav active
+  document.querySelectorAll('#nav button:not(.nav-action)').forEach((btn, i) => {
+    btn.classList.remove('active');
+  });
+  document.querySelectorAll('#nav button:not(.nav-action)').forEach(btn => {
+    if (btn.getAttribute('onclick') === "switchScreen('" + id + "')") btn.classList.add('active');
+  });
+  // fac screen select
+  const facSel = document.getElementById('fac-screen');
+  if (facSel) facSel.value = id;
+  // render current screen
+  renderAll();
+}
+
+// ========================================================
+// 1. DOOR READER
+// ========================================================
+function doorTap(studentId) {
+  if (state.biometricActive) return; // ignore taps during biometric
+  clearTimeout(state.doorResetTimeout);
+
+  const display = document.getElementById('door-display');
+  const bioDiv = document.getElementById('door-biometric');
+
+  // Unknown card
+  if (studentId === 'unknown') {
+    showDoorState('err', '❌', 'Unknown card', 'This card is not registered.', 'Contact admin office.');
+    beepError();
+    taskAutoError('ATTENDANCE_DENIED');
+    addLedger('unknown', 'ATTENDANCE', 0, 'Door MCS-204', 'DENIED', 'Unknown card');
+    doorAutoReset();
+    return;
+  }
+
+  const s = getStudent(studentId);
+  if (!s) return;
+
+  // Frozen card
+  if (s.frozen) {
+    showDoorState('err', '🔒', 'Card frozen', s.name + ', your card is frozen.', 'Visit admin to unfreeze.');
+    beepError();
+    taskAutoError('ATTENDANCE_DENIED');
+    addLedger(studentId, 'ATTENDANCE', 0, 'Door MCS-204', 'DENIED', 'Card frozen');
+    doorAutoReset();
+    return;
+  }
+
+  // Closed
+  const mins = clockMinutes();
+  if (mins > 525) { // after 08:45
+    showDoorState('err', '⏰', 'Attendance closed', 'Attendance period has ended.', 'Contact your instructor.');
+    beepError();
+    taskAutoError('ATTENDANCE_DENIED');
+    addLedger(studentId, 'ATTENDANCE', 0, 'Door MCS-204', 'DENIED', 'Attendance closed');
+    doorAutoReset();
+    return;
+  }
+
+  // Already marked
+  if (state.attendance[studentId]) {
+    const prev = state.attendance[studentId];
+    showDoorState('warn', '⚠', 'Already marked', 'Already marked at ' + prev.time, '');
+    beepError();
+    doorAutoReset();
+    return;
+  }
+
+  // Biometric challenge?
+  let doChallenge = false;
+  if (state.forceChallenge) {
+    doChallenge = true;
+    state.forceChallenge = false;
+    document.getElementById('fac-force-indicator').classList.add('hidden');
+  } else if (state.challengeSetting === 'always') {
+    doChallenge = true;
+  } else if (state.challengeSetting === '25') {
+    doChallenge = Math.random() < 0.25;
+  }
+
+  if (doChallenge) {
+    startBiometric(studentId);
+    return;
+  }
+
+  // Mark attendance
+  markAttendance(studentId, false);
+}
+
+function markAttendance(studentId, verified, pending) {
+  const mins = clockMinutes();
+  const late = mins > 510; // after 08:30
+  const status = pending ? 'PENDING' : (late ? 'Late' : 'Present');
+  const ledgerStatus = pending ? 'PENDING' : 'OK';
+
+  state.attendance[studentId] = {
+    time: state.clock,
+    status: status,
+    verified: verified,
+    note: pending ? 'Face ID failed' : (verified ? 'Verified' : '')
+  };
+
+  if (pending) {
+    showDoorState('pending', '⏳', 'Marked PENDING', studentName(studentId) + ', could not verify.', 'Your instructor will confirm.');
+  } else if (late) {
+    showDoorState('warn', '⚠', 'Marked late', studentName(studentId) + ' — ' + state.clock, 'You are late.');
+    beepSuccess();
+  } else {
+    showDoorState('ok', '✅', 'Marked present', studentName(studentId) + ' — ' + state.clock, verified ? 'Verified ✓' : '');
+    beepSuccess();
+  }
+
+  const note = verified ? 'Verified' : (pending ? 'Face ID failed, pending instructor confirmation' : (late ? 'Late' : ''));
+  addLedger(studentId, 'ATTENDANCE', 0, 'Door MCS-204', ledgerStatus, note);
+  renderRoll();
+  doorAutoReset();
+}
+
+function showDoorState(cls, icon, headline, detail, action) {
+  const display = document.getElementById('door-display');
+  const bioDiv = document.getElementById('door-biometric');
+  bioDiv.classList.add('hidden');
+  display.classList.remove('hidden');
+  display.className = 'kiosk-display status-' + cls;
+  display.innerHTML = '<div class="kiosk-icon">' + icon + '</div>' +
+    '<div class="kiosk-headline" style="font-size:' + (headline.length > 20 ? '22' : '28') + 'px">' + headline + '</div>' +
+    '<div class="kiosk-detail">' + detail + '</div>' +
+    (action ? '<div class="kiosk-action">' + action + '</div>' : '');
+}
+
+function doorReset() {
+  const display = document.getElementById('door-display');
+  const bioDiv = document.getElementById('door-biometric');
+  bioDiv.classList.add('hidden');
+  display.classList.remove('hidden');
+  display.className = 'kiosk-display status-idle';
+  display.innerHTML = '<div class="kiosk-icon">📱</div><div class="kiosk-headline" style="font-size:28px">Tap your card</div>';
+}
+
+function doorAutoReset() {
+  state.doorResetTimeout = setTimeout(doorReset, 3000);
+}
+
+// ========================================================
+// BIOMETRIC
+// ========================================================
+let fpInterval = null;
+let fpStartTime = null;
+
+function startBiometric(studentId) {
+  state.biometricActive = true;
+  state.biometricStudent = studentId;
+  state.biometricAttempts = 0;
+
+  document.getElementById('door-display').classList.add('hidden');
+  document.getElementById('door-biometric').classList.remove('hidden');
+  document.getElementById('fp-status').textContent = 'Tap the camera and hold still';
+  document.getElementById('fp-progress').style.strokeDashoffset = '395';
+}
+
+function fpStart(e) {
+  e.preventDefault();
+  if (!state.biometricActive || fpInterval) return;
+  document.getElementById('fp-status').textContent = 'Scanning face...';
+  fpStartTime = Date.now();
+  const circle = document.getElementById('fp-progress');
+  fpInterval = setInterval(() => {
+    const elapsed = Date.now() - fpStartTime;
+    const pct = Math.min(elapsed / 1500, 1);
+    circle.style.strokeDashoffset = String(395 * (1 - pct));
+    if (pct >= 1) {
+      clearInterval(fpInterval);
+      fpInterval = null;
+      fpComplete();
+    }
+  }, 30);
+}
+
+function fpComplete() {
+  const sensorResult = document.getElementById('fac-sensor').value;
+  state.biometricAttempts++;
+
+  if (sensorResult === 'match') {
+    state.biometricActive = false;
+    markAttendance(state.biometricStudent, true, false);
+  } else if (sensorResult === 'error') {
+    state.biometricActive = false;
+    taskAutoError('BIO_FAIL');
+    markAttendance(state.biometricStudent, false, true);
+  } else {
+    // No match
+    taskAutoError('BIO_FAIL');
+    if (state.biometricAttempts >= 2) {
+      state.biometricActive = false;
+      markAttendance(state.biometricStudent, false, true);
+    } else {
+      document.getElementById('fp-status').textContent = 'Face not recognised, try again (' + state.biometricAttempts + ' of 2)';
+      document.getElementById('fp-progress').style.strokeDashoffset = '395';
+      beepError();
+    }
+  }
+}
+
+// ========================================================
+// 2. INSTRUCTOR ROLL
+// ========================================================
+function renderRoll() {
+  const body = document.getElementById('roll-body');
+  if (!body) return;
+  body.innerHTML = '';
+  state.students.forEach(s => {
+    const att = state.attendance[s.id];
+    const tr = document.createElement('tr');
+    const status = att ? att.status : 'Absent';
+    const time = att ? att.time : '—';
+    const verified = att ? (att.verified ? '✓ Yes' : 'No') : '—';
+    let statusClass = '';
+    if (status === 'Present') statusClass = 'status-ok';
+    else if (status === 'Late') statusClass = 'status-warn';
+    else if (status === 'Pending' || status === 'PENDING') statusClass = 'status-pending';
+    else statusClass = 'status-err';
+
+    let actions = '';
+    if (status === 'Pending' || status === 'PENDING') {
+      actions = '<button class="success-btn" style="min-height:32px;padding:4px 10px;font-size:12px;" onclick="confirmAttendance(\'' + s.id + '\')">Confirm</button> ' +
+                '<button class="danger-btn" style="min-height:32px;padding:4px 10px;font-size:12px;" onclick="rejectAttendance(\'' + s.id + '\')">Reject</button>';
+    }
+
+    tr.innerHTML = '<td>' + s.name + '</td><td>' + time + '</td>' +
+      '<td class="' + statusClass + '"><strong>' + status + '</strong></td>' +
+      '<td>' + verified + '</td><td>' + actions + '</td>';
+    body.appendChild(tr);
+  });
+}
+
+function confirmAttendance(studentId) {
+  if (state.attendance[studentId]) {
+    state.attendance[studentId].status = 'Present';
+    state.attendance[studentId].note = 'Confirmed by instructor';
+    state.attendance[studentId].verified = true;
+    // Update ledger entry
+    const entry = state.ledger.find(e => e.student === studentId && e.type === 'ATTENDANCE' && e.status === 'PENDING');
+    if (entry) {
+      entry.status = 'OK';
+      entry.note = 'Confirmed by instructor';
+    }
+    beepSuccess();
+    renderRoll();
+    renderLedger();
+  }
+}
+
+function rejectAttendance(studentId) {
+  if (state.attendance[studentId]) {
+    state.attendance[studentId].status = 'Absent';
+    state.attendance[studentId].note = 'Rejected by instructor';
+    const entry = state.ledger.find(e => e.student === studentId && e.type === 'ATTENDANCE' && e.status === 'PENDING');
+    if (entry) {
+      entry.status = 'DENIED';
+      entry.note = 'Rejected by instructor';
+    }
+    beepError();
+    renderRoll();
+    renderLedger();
+  }
+}
+
+// ========================================================
+// 3. VENDOR POS
+// ========================================================
+function switchPosTab(tab) {
+  state.posTab = tab;
+  document.querySelectorAll('#screen-pos .tab-btn').forEach(b => b.classList.remove('active'));
+  if (tab === 'canteen') {
+    document.querySelectorAll('#screen-pos .tab-btn')[0].classList.add('active');
+    document.getElementById('pos-canteen').classList.remove('hidden');
+    document.getElementById('pos-printshop').classList.add('hidden');
+    document.getElementById('pos-vendor-name').textContent = 'Canteen';
+  } else {
+    document.querySelectorAll('#screen-pos .tab-btn')[1].classList.add('active');
+    document.getElementById('pos-canteen').classList.add('hidden');
+    document.getElementById('pos-printshop').classList.remove('hidden');
+    document.getElementById('pos-vendor-name').textContent = 'Print Shop';
+  }
+  renderPosFooter();
+}
+
+// -- Canteen --
+function addCanteenItem(name, price) {
+  if (state.posState.canteen !== 'order') return;
+  const existing = state.canteenOrder.find(o => o.name === name);
+  if (existing) {
+    existing.qty++;
+  } else {
+    state.canteenOrder.push({ name, price, qty: 1 });
+  }
+  renderCanteenOrder();
+}
+
+function changeCanteenQty(name, delta) {
+  const item = state.canteenOrder.find(o => o.name === name);
+  if (!item) return;
+  item.qty += delta;
+  if (item.qty <= 0) {
+    state.canteenOrder = state.canteenOrder.filter(o => o.name !== name);
+  }
+  renderCanteenOrder();
+}
+
+function getCanteenTotal() {
+  return state.canteenOrder.reduce((s, o) => s + o.price * o.qty, 0);
+}
+
+function renderCanteenOrder() {
+  const list = document.getElementById('canteen-order-list');
+  const totalDiv = document.getElementById('canteen-order-total');
+  const chargeBtn = document.getElementById('canteen-charge-btn');
+
+  if (state.canteenOrder.length === 0) {
+    list.innerHTML = '<p style="color:var(--text-muted); text-align:center; padding:16px;">No items added</p>';
+    totalDiv.classList.add('hidden');
+    chargeBtn.disabled = true;
+    return;
+  }
+
+  list.innerHTML = state.canteenOrder.map(o =>
+    '<div class="order-row"><span>' + o.name + '</span>' +
+    '<div class="qty-controls"><button class="qty-btn" onclick="changeCanteenQty(\'' + o.name + '\',-1)">−</button>' +
+    '<span>' + o.qty + '</span>' +
+    '<button class="qty-btn" onclick="changeCanteenQty(\'' + o.name + '\',1)">+</button></div>' +
+    '<span>' + formatRs(o.price * o.qty) + '</span></div>'
+  ).join('');
+
+  totalDiv.classList.remove('hidden');
+  document.getElementById('canteen-total-val').textContent = formatRs(getCanteenTotal());
+  chargeBtn.disabled = false;
+}
+
+// -- Print Shop --
+function renderPrintJobs() {
+  const list = document.getElementById('print-jobs-list');
+  if (!list) return;
+  list.innerHTML = state.printJobs.map(j => {
+    const rate = j.colorType === 'color' ? 20 : 5;
+    const total = j.pages * rate;
+    const sel = state.printSelectedJob === j.id ? ' selected' : '';
+    return '<div class="print-job' + sel + '" onclick="selectPrintJob(\'' + j.id + '\')">' +
+      '<div class="print-job-header"><span>' + j.file + '</span><span>' + formatRs(total) + '</span></div>' +
+      '<div class="print-job-detail">' + studentName(j.student) + ' · ' + j.pages + ' pages · ' +
+      (j.colorType === 'color' ? 'Colour' : 'B/W') + ' · ' + formatRs(rate) + '/page</div></div>';
+  }).join('');
+}
+
+function selectPrintJob(jobId) {
+  if (state.posState.printshop !== 'order') return;
+  state.printSelectedJob = jobId;
+  const job = state.printJobs.find(j => j.id === jobId);
+  const selDiv = document.getElementById('print-selected');
+  if (job) {
+    const rate = job.colorType === 'color' ? 20 : 5;
+    document.getElementById('print-total').textContent = formatRs(job.pages * rate);
+    selDiv.classList.remove('hidden');
+  } else {
+    selDiv.classList.add('hidden');
+  }
+  renderPrintJobs();
+}
+
+// -- Charge flow --
+function posCharge(vendor) {
+  state.posState[vendor] = 'waiting';
+  if (vendor === 'canteen') {
+    document.getElementById('pos-canteen-order-area').classList.add('hidden');
+    document.getElementById('pos-canteen-waiting').classList.remove('hidden');
+    document.getElementById('pos-canteen-result').classList.add('hidden');
+    document.getElementById('canteen-cancel-btn').classList.remove('hidden');
+    document.getElementById('canteen-cancel-btn').classList.remove('hidden');
+  } else {
+    document.getElementById('print-charge-btn').classList.add('hidden');
+    document.getElementById('print-cancel-btn').classList.remove('hidden');
+    document.getElementById('pos-print-waiting').classList.remove('hidden');
+    document.getElementById('pos-print-result').classList.add('hidden');
+  }
+  updateCustomerDisplay('Waiting for card...', '');
+}
+
+function posCancel(vendor) {
+  state.posState[vendor] = 'order';
+  taskAutoError('CHARGE_CANCEL');
+  if (vendor === 'canteen') {
+    document.getElementById('pos-canteen-order-area').classList.remove('hidden');
+    document.getElementById('pos-canteen-waiting').classList.add('hidden');
+    document.getElementById('pos-canteen-result').classList.add('hidden');
+    document.getElementById('canteen-cancel-btn').classList.add('hidden');
+  } else {
+    document.getElementById('print-charge-btn').classList.remove('hidden');
+    document.getElementById('print-cancel-btn').classList.add('hidden');
+    document.getElementById('pos-print-waiting').classList.add('hidden');
+    document.getElementById('pos-print-result').classList.add('hidden');
+  }
+  updateCustomerDisplay('', '');
+}
+
+function posTap(studentId) {
+  const vendor = state.posTab;
+  if (state.posState[vendor] !== 'waiting') return;
+
+  // Record tap time for latency
+  state.taskTapTime = Date.now();
+
+  if (studentId === 'unknown') {
+    showPosResult(vendor, 'err', '❌', 'Unknown card', 'This card is not registered.', '');
+    beepError();
+    addLedger('unknown', 'PURCHASE', 0, state.vendors[vendor].name, 'DENIED', 'Unknown card');
+    taskAutoError('PURCHASE_DENIED');
+    posAutoReset(vendor);
+    return;
+  }
+
+  const s = getStudent(studentId);
+  if (!s) return;
+
+  if (s.frozen) {
+    showPosResult(vendor, 'err', '🔒', 'Card frozen', s.name + ', card is frozen.', 'Visit admin to unfreeze.');
+    updateCustomerDisplay('Card frozen', 'cd-err');
+    beepError();
+    addLedger(studentId, 'PURCHASE', 0, state.vendors[vendor].name, 'DENIED', 'Card frozen');
+    taskAutoError('PURCHASE_DENIED');
+    posAutoReset(vendor);
+    return;
+  }
+
+  // Calculate amount
+  let amount = 0;
+  let place = '';
+  if (vendor === 'canteen') {
+    amount = getCanteenTotal();
+    place = 'Canteen';
+  } else {
+    const job = state.printJobs.find(j => j.id === state.printSelectedJob);
+    if (!job) return;
+    const rate = job.colorType === 'color' ? 20 : 5;
+    amount = job.pages * rate;
+    place = 'Print Shop';
+  }
+
+  // Show processing
+  if (vendor === 'canteen') {
+    document.getElementById('pos-canteen-waiting').innerHTML = '<div class="kiosk-icon">⏳</div><div class="kiosk-headline" style="font-size:22px;">Processing...</div>';
+  } else {
+    document.getElementById('pos-print-waiting').innerHTML = '<div class="kiosk-icon">⏳</div><div class="kiosk-headline" style="font-size:22px;">Processing...</div>';
+  }
+  updateCustomerDisplay('Processing...', '');
+
+  setTimeout(() => {
+    if (s.balance < amount) {
+      const short = amount - s.balance;
+      showPosResult(vendor, 'err', '💸', 'Insufficient balance', 'Short by ' + formatRs(short),
+        '<div style="display:flex;gap:8px;margin-top:12px;justify-content:center;">' +
+        '<button onclick="posCancel(\'' + vendor + '\')" style="min-height:48px;">Cancel</button>' +
+        '<button class="primary" onclick="posStudentTopsUp(\'' + studentId + '\')" style="min-height:48px;">Top up at Finance</button></div>');
+      updateCustomerDisplay('Short by ' + formatRs(short), 'cd-err');
+      beepError();
+      addLedger(studentId, 'PURCHASE', amount, place, 'DENIED', 'Insufficient balance, short by ' + short);
+      taskAutoError('PURCHASE_DENIED');
+      return;
+    }
+
+    // Success
+    s.balance -= amount;
+    state.vendors[vendor].payable += amount;
+    state.vendors[vendor].todayTotal += amount;
+
+    // Record latency
+    if (state.taskTapTime && state.taskActive) {
+      state.taskLatency = Date.now() - state.taskTapTime;
+    }
+
+    showPosResult(vendor, 'ok', '✅', 'Paid ' + formatRs(amount), 'Balance: ' + formatRs(s.balance), '');
+    updateCustomerDisplay('Paid ' + formatRs(amount) + ' · Balance: ' + formatRs(s.balance), 'cd-ok');
+    beepSuccess();
+    addLedger(studentId, 'PURCHASE', amount, place, 'OK', state.canteenOrder.map(o => o.qty + 'x ' + o.name).join(', '));
+
+    // Clear order
+    if (vendor === 'canteen') {
+      state.canteenOrder = [];
+    } else {
+      // Remove completed job
+      state.printJobs = state.printJobs.filter(j => j.id !== state.printSelectedJob);
+      state.printSelectedJob = null;
+    }
+
+    posAutoReset(vendor);
+    renderPosFooter();
+    renderFinance();
+  }, 800);
+}
+
+function posStudentTopsUp(studentId) {
+  document.getElementById('deposit-student').value = studentId;
+  state.returnToPos = true;
+  switchScreen('finance');
+}
+
+function showPosResult(vendor, cls, icon, headline, detail, extra) {
+  const prefix = vendor === 'canteen' ? 'pos-canteen' : 'pos-print';
+  const waitEl = document.getElementById(prefix + '-waiting');
+  const resultEl = document.getElementById(prefix + '-result');
+
+  waitEl.classList.add('hidden');
+  resultEl.classList.remove('hidden');
+  resultEl.className = 'kiosk-display status-' + cls;
+  resultEl.innerHTML = '<div class="kiosk-icon">' + icon + '</div>' +
+    '<div class="kiosk-headline" style="font-size:22px">' + headline + '</div>' +
+    '<div class="kiosk-detail">' + detail + '</div>' + (extra || '');
+}
+
+function updateCustomerDisplay(text, cls) {
+  const cd = document.getElementById('pos-customer-display');
+  cd.className = 'customer-display' + (cls ? ' ' + cls : '');
+  cd.innerHTML = text ? '<span style="font-size:16px;">' + text + '</span>' : '<span style="font-size:13px; opacity:0.6;">Customer Display</span>';
+}
+
+function posAutoReset(vendor) {
+  clearTimeout(state.posResetTimeout);
+  state.posResetTimeout = setTimeout(() => {
+    state.posState[vendor] = 'order';
+    if (vendor === 'canteen') {
+      document.getElementById('pos-canteen-order-area').classList.remove('hidden');
+      document.getElementById('pos-canteen-waiting').classList.add('hidden');
+      document.getElementById('pos-canteen-result').classList.add('hidden');
+      document.getElementById('canteen-cancel-btn').classList.add('hidden');
+      document.getElementById('pos-canteen-waiting').innerHTML = '<div class="kiosk-icon">📱</div><div class="kiosk-headline" style="font-size:22px;">Waiting for card</div>';
+      renderCanteenOrder();
+    } else {
+      document.getElementById('print-charge-btn').classList.remove('hidden');
+      document.getElementById('print-cancel-btn').classList.add('hidden');
+      document.getElementById('pos-print-waiting').classList.add('hidden');
+      document.getElementById('pos-print-result').classList.add('hidden');
+      document.getElementById('pos-print-waiting').innerHTML = '<div class="kiosk-icon">📱</div><div class="kiosk-headline" style="font-size:22px;">Waiting for card</div>';
+      renderPrintJobs();
+    }
+    updateCustomerDisplay('', '');
+  }, 4000);
+}
+
+function renderPosFooter() {
+  const vendor = state.posTab;
+  const v = state.vendors[vendor];
+  document.getElementById('pos-today-total').textContent = formatRs(v.todayTotal);
+  document.getElementById('pos-awaiting').textContent = formatRs(v.payable);
+}
+
+// ========================================================
+// 4. STUDENT APP
+// ========================================================
+function switchAppStudent(id) {
+  state.appStudent = id;
+  state.appTab = 'home';
+  renderApp();
+  renderAppNav();
+}
+
+function switchAppTab(tab) {
+  state.appTab = tab;
+  renderApp();
+  renderAppNav();
+}
+
+function renderAppNav() {
+  document.querySelectorAll('#app-nav button').forEach((btn, i) => {
+    btn.classList.remove('active');
+    if ((i === 0 && state.appTab === 'home') ||
+        (i === 1 && state.appTab === 'activity') ||
+        (i === 2 && state.appTab === 'topup')) {
+      btn.classList.add('active');
+    }
+  });
+}
+
+function renderApp() {
+  const content = document.getElementById('app-content');
+  const s = getStudent(state.appStudent);
+  if (!s) { content.innerHTML = '<p>No student selected</p>'; return; }
+
+  if (state.appTab === 'home') {
+    content.innerHTML = '<div class="app-home">' +
+      '<div class="app-balance-card">' +
+        '<div class="app-balance-label">Card Balance</div>' +
+        '<div class="app-balance-amount">' + formatRs(s.balance) + '</div>' +
+        '<span class="status-chip ' + (s.frozen ? 'status-chip-frozen' : 'status-chip-active') + '">' +
+          (s.frozen ? '🔒 Frozen' : '✓ Active') + '</span>' +
+      '</div>' +
+      '<div class="app-actions">' +
+        '<button onclick="switchAppTab(\'topup\')">💵 Add balance</button>' +
+        '<button onclick="freezeCard(\'' + s.id + '\')">' + (s.frozen ? '🔓 Unfreeze card' : '🔒 Freeze card') + '</button>' +
+        '<button onclick="switchAppTab(\'activity\')">📜 View activity</button>' +
+      '</div>' +
+    '</div>';
+  } else if (state.appTab === 'activity') {
+    const entries = state.ledger.filter(e => e.student === s.id);
+    let items = '';
+    if (entries.length === 0) {
+      items = '<p style="text-align:center; color:var(--text-muted); padding:24px;">No activity yet</p>';
+    } else {
+      items = entries.slice().reverse().map(e => {
+        let icon = '📋', iconBg = '#f0f0f0', amtColor = '';
+        if (e.type === 'TOPUP') { icon = '💰'; iconBg = 'var(--success-bg)'; amtColor = 'var(--success)'; }
+        else if (e.type === 'PURCHASE') { icon = '🛒'; iconBg = e.status === 'OK' ? '#fff3e0' : 'var(--danger-bg)'; amtColor = e.status === 'OK' ? 'var(--danger)' : 'var(--text-muted)'; }
+        else if (e.type === 'ATTENDANCE') { icon = '📝'; iconBg = e.status === 'OK' ? 'var(--success-bg)' : 'var(--warning-bg)'; }
+        else if (e.type === 'ENTRY') { icon = '🚪'; iconBg = 'var(--accent-light)'; }
+        else if (e.type === 'EXIT') { icon = '↩'; iconBg = '#f0f0f0'; }
+        else if (e.type === 'FREEZE') { icon = '🔒'; iconBg = 'var(--danger-bg)'; }
+        const amtText = e.amount > 0 ? ((e.type === 'TOPUP' ? '+' : '-') + formatRs(e.amount)) : '';
+        return '<div class="app-activity-item">' +
+          '<div class="app-activity-icon" style="background:' + iconBg + ';">' + icon + '</div>' +
+          '<div class="app-activity-info">' +
+            '<div class="act-title">' + e.type + (e.place ? ' · ' + e.place : '') + '</div>' +
+            '<div class="act-detail">' + e.status + (e.note ? ' — ' + e.note : '') + '</div>' +
+            '<div class="act-time">' + e.time + '</div>' +
+          '</div>' +
+          (amtText ? '<div class="app-activity-amount" style="color:' + amtColor + ';">' + amtText + '</div>' : '') +
+        '</div>';
+      }).join('');
+    }
+    content.innerHTML = '<div style="padding:16px;">' +
+      '<h2 class="mb-16">Activity</h2>' + items + '</div>';
+  } else if (state.appTab === 'topup') {
+    renderTopup(content, s);
+  }
+}
+
+function renderTopup(content, s) {
+  const deposits = state.ledger.filter(e => e.student === s.id && e.type === 'TOPUP' && e.status === 'OK');
+  const last = deposits.length ? deposits[deposits.length - 1] : null;
+  content.innerHTML = '<div style="padding:16px;">' +
+    '<h2 class="mb-16">Add balance</h2>' +
+    '<p class="mb-16" style="color:var(--text-muted);">Current balance: <strong style="color:var(--text);">' + formatRs(s.balance) + '</strong></p>' +
+    '<div style="background:#f7f7f7; padding:16px; border-radius:8px; margin-bottom:16px; line-height:1.6;">' +
+      '<p style="font-weight:600; margin-bottom:8px;">Deposit cash at the IBA Finance Office</p>' +
+      '<p>1. Bring cash and your IBA card to the Finance Office.</p>' +
+      '<p>2. Staff record the amount against your card.</p>' +
+      '<p>3. Your balance updates here straight away.</p>' +
+    '</div>' +
+    '<p style="font-size:13px; color:var(--text-muted);">' +
+      (last ? 'Last deposit: ' + formatRs(last.amount) + ' at ' + last.time : 'No deposits yet') +
+    '</p>' +
+  '</div>';
+}
+
+function freezeCard(studentId) {
+  const s = getStudent(studentId);
+  if (!s) return;
+  if (s.frozen) {
+    // Unfreeze
+    s.frozen = false;
+    addLedger(studentId, 'FREEZE', 0, 'Student App', 'OK', 'Card unfrozen');
+    beepSuccess();
+    renderApp();
+    return;
+  }
+  // Show confirmation
+  showDialog('Freeze card?', 'Your card will be denied at every device until you unfreeze it.',
+    [{ text: 'Cancel', cls: '', action: 'closeDialog()' },
+     { text: 'Freeze', cls: 'danger-btn', action: 'doFreezeCard("' + studentId + '")' }]);
+}
+
+function doFreezeCard(studentId) {
+  closeDialog();
+  const s = getStudent(studentId);
+  s.frozen = true;
+  addLedger(studentId, 'FREEZE', 0, 'Student App', 'OK', 'Card frozen by student');
+  beepError();
+  renderApp();
+}
+
+// ========================================================
+// 5. GATE
+// ========================================================
+function gateTap(studentId, lane) {
+  if (lane === 'car') gateCarTap(studentId);
+  else if (lane === 'walk') gateWalkTap(studentId);
+  else if (lane === 'exit') gateExitTap(studentId);
+}
+
+function gateCarTap(studentId) {
+  clearTimeout(state.gateResetTimeouts.car);
+  const display = document.getElementById('gate-car-display');
+  const guardDiv = document.getElementById('gate-guard');
+  const receiptDiv = document.getElementById('gate-receipt');
+  const barrier = document.getElementById('gate-barrier');
+
+  guardDiv.classList.add('hidden');
+  receiptDiv.classList.add('hidden');
+  barrier.classList.remove('open');
+  state.gateDeniedStudent = null;
+
+  if (studentId === 'unknown') {
+    showGateResult('car', 'err', '❌', 'Unknown card', 'This card is not registered.');
+    beepError();
+    addLedger('unknown', 'ENTRY', 0, 'Gate Car Lane', 'DENIED', 'Unknown card');
+    taskAutoError('ENTRY_DENIED');
+    gateAutoReset('car');
+    return;
+  }
+
+  const s = getStudent(studentId);
+  if (!s) return;
+
+  if (s.frozen) {
+    showGateResult('car', 'err', '🔒', 'Card frozen', s.name + ', your card is frozen.');
+    beepError();
+    addLedger(studentId, 'ENTRY', 0, 'Gate Car Lane', 'DENIED', 'Card frozen');
+    taskAutoError('ENTRY_DENIED');
+    gateAutoReset('car');
+    return;
+  }
+
+  // Already inside?
+  const openSession = state.sessions.find(sess => sess.student === studentId && ['IN_TRANSIT', 'PARKED'].includes(sess.state));
+  if (openSession) {
+    showGateResult('car', 'err', '⚠', 'Already inside', s.name + ', you already have an open session.');
+    beepError();
+    addLedger(studentId, 'ENTRY', 0, 'Gate Car Lane', 'DENIED', 'Already inside');
+    taskAutoError('ENTRY_DENIED');
+    gateAutoReset('car');
+    return;
+  }
+
+  // Lot full?
+  const totalFree = Object.values(state.parking).reduce((s, r) => s + (r.capacity - r.occupied), 0);
+  if (totalFree <= 0) {
+    showGateResult('car', 'warn', '🅿️', 'Lot full', 'Lot full, please wait.');
+    state.gateDeniedStudent = studentId;
+    guardDiv.classList.remove('hidden');
+    beepError();
+    addLedger(studentId, 'ENTRY', 0, 'Gate Car Lane', 'DENIED', 'Lot full');
+    taskAutoError('ENTRY_DENIED');
+    return;
+  }
+
+  // Check sticker
+  const stickerResult = document.getElementById('fac-sticker').value;
+  if (stickerResult === 'notfound') {
+    showGateResult('car', 'err', '🔍', 'Sticker not read', 'Guard has been called.');
+    state.gateDeniedStudent = studentId;
+    guardDiv.classList.remove('hidden');
+    beepError();
+    addLedger(studentId, 'ENTRY', 0, 'Gate Car Lane', 'DENIED', 'Sticker not detected');
+    taskAutoError('ENTRY_DENIED');
+    return;
+  }
+
+  if (stickerResult === 'mismatch') {
+    showGateResult('car', 'err', '⚠', 'Sticker mismatch', 'Vehicle sticker belongs to another student.');
+    state.gateDeniedStudent = studentId;
+    guardDiv.classList.remove('hidden');
+    beepError();
+    addLedger(studentId, 'ENTRY', 0, 'Gate Car Lane', 'DENIED', 'Sticker mismatch');
+    taskAutoError('ENTRY_DENIED');
+    return;
+  }
+
+  // Success - sticker matches
+  gateCarSuccess(studentId);
+}
+
+function gateCarSuccess(studentId) {
+  const s = getStudent(studentId);
+  const barrier = document.getElementById('gate-barrier');
+  const receiptDiv = document.getElementById('gate-receipt');
+  const guardDiv = document.getElementById('gate-guard');
+
+  guardDiv.classList.add('hidden');
+
+  // Create session
+  state.receiptCounter++;
+  const receiptNum = String(state.receiptCounter).padStart(4, '0');
+  const plate = s.sticker || 'N/A';
+
+  state.sessions.push({
+    id: 'S' + Date.now(),
+    student: studentId,
+    plate: plate,
+    state: 'IN_TRANSIT',
+    row: null,
+    entryTime: state.clock,
+    receiptNum: receiptNum
+  });
+
+  showGateResult('car', 'ok', '✅', 'Welcome, ' + s.name.split(' ')[0], 'Barrier opening');
+  barrier.classList.add('open');
+  beepSuccess();
+
+  // Receipt
+  const now = new Date();
+  receiptDiv.classList.remove('hidden');
+  receiptDiv.innerHTML = '<div class="receipt-card">' +
+    '<strong>THREE TAPS</strong><br>' +
+    'IBA Main Gate # 4<br>' +
+    '─────────────────────<br>' +
+    'Receipt #' + receiptNum + '<br>' +
+    'Name: ' + s.name + '<br>' +
+    'Plate: ' + plate + '<br>' +
+    'Date: ' + now.toLocaleDateString() + '<br>' +
+    'Time: ' + state.clock + '<br>' +
+    '─────────────────────<br>' +
+    'Proof of entry. Not a payment.' +
+  '</div>';
+
+  addLedger(studentId, 'ENTRY', 0, 'Gate Car Lane', 'OK', 'Receipt #' + receiptNum + ', Plate: ' + plate);
+  renderSign();
+  renderParking();
+  gateAutoReset('car');
+}
+
+function guardOverride(allow) {
+  const note = document.getElementById('guard-note').value || 'No note';
+  const studentId = state.gateDeniedStudent;
+  if (!studentId) return;
+
+  document.getElementById('gate-guard').classList.add('hidden');
+
+  if (allow) {
+    addLedger(studentId, 'ENTRY', 0, 'Gate Car Lane', 'OK', 'Guard override: ' + note);
+    gateCarSuccess(studentId);
+  } else {
+    showGateResult('car', 'err', '🚫', 'Entry denied', 'Guard denied entry. ' + note);
+    addLedger(studentId, 'ENTRY', 0, 'Gate Car Lane', 'DENIED', 'Guard denied: ' + note);
+    beepError();
+    gateAutoReset('car');
+  }
+  document.getElementById('guard-note').value = '';
+}
+
+function gateWalkTap(studentId) {
+  clearTimeout(state.gateResetTimeouts.walk);
+
+  if (studentId === 'unknown') {
+    showGateResult('walk', 'err', '❌', 'Unknown card', 'This card is not registered.');
+    beepError();
+    addLedger('unknown', 'ENTRY', 0, 'Gate Walk-in', 'DENIED', 'Unknown card');
+    gateAutoReset('walk');
+    return;
+  }
+
+  const s = getStudent(studentId);
+  if (!s) return;
+
+  if (s.frozen) {
+    showGateResult('walk', 'err', '🔒', 'Card frozen', s.name + ', your card is frozen.');
+    beepError();
+    addLedger(studentId, 'ENTRY', 0, 'Gate Walk-in', 'DENIED', 'Card frozen');
+    gateAutoReset('walk');
+    return;
+  }
+
+  // Create simple walk-in session
+  state.sessions.push({
+    id: 'W' + Date.now(),
+    student: studentId,
+    plate: null,
+    state: 'INSIDE',
+    row: null,
+    entryTime: state.clock
+  });
+
+  showGateResult('walk', 'ok', '✅', 'Entry logged', 'Welcome, ' + s.name.split(' ')[0] + '.');
+  beepSuccess();
+  addLedger(studentId, 'ENTRY', 0, 'Gate Walk-in', 'OK', '');
+  gateAutoReset('walk');
+}
+
+function gateExitTap(studentId) {
+  clearTimeout(state.gateResetTimeouts.exit);
+
+  if (studentId === 'unknown') {
+    showGateResult('exit', 'err', '❌', 'Unknown card', '');
+    beepError();
+    gateAutoReset('exit');
+    return;
+  }
+
+  const s = getStudent(studentId);
+  if (!s) return;
+
+  if (s.frozen) {
+    showGateResult('exit', 'err', '🔒', 'Card frozen', s.name + ', your card is frozen.');
+    beepError();
+    addLedger(studentId, 'EXIT', 0, 'Gate Exit', 'DENIED', 'Card frozen');
+    gateAutoReset('exit');
+    return;
+  }
+
+  // Find open session
+  const session = state.sessions.find(sess => sess.student === studentId &&
+    ['IN_TRANSIT', 'PARKED', 'READY_TO_EXIT', 'INSIDE'].includes(sess.state));
+
+  if (session) {
+    if (session.state === 'IN_TRANSIT') {
+      // Car still in transit, exiting without parking
+      session.state = 'EXITED';
+      // arriving -1 handled by sign render (counts IN_TRANSIT sessions)
+    } else {
+      session.state = 'EXITED';
+    }
+  }
+
+  showGateResult('exit', 'ok', '👋', 'Exit logged', 'Goodbye, ' + s.name.split(' ')[0] + '.');
+  beepSuccess();
+  addLedger(studentId, 'EXIT', 0, 'Gate Exit', 'OK', '');
+  renderSign();
+  renderParking();
+  gateAutoReset('exit');
+}
+
+function showGateResult(lane, cls, icon, headline, detail) {
+  const ids = { car: 'gate-car-display', walk: 'gate-walk-display', exit: 'gate-exit-display' };
+  const el = document.getElementById(ids[lane]);
+  el.className = 'gate-display status-' + cls;
+  el.innerHTML = '<div class="kiosk-icon" style="font-size:32px;">' + icon + '</div>' +
+    '<div class="kiosk-headline">' + headline + '</div>' +
+    '<div class="kiosk-detail">' + detail + '</div>';
+}
+
+function gateResetLane(lane) {
+  const ids = { car: 'gate-car-display', walk: 'gate-walk-display', exit: 'gate-exit-display' };
+  const el = document.getElementById(ids[lane]);
+  el.className = 'gate-display status-idle';
+  el.innerHTML = '<div class="kiosk-icon" style="font-size:32px;">📱</div><div class="kiosk-headline">Tap your card</div>';
+  if (lane === 'car') {
+    document.getElementById('gate-barrier').classList.remove('open');
+    document.getElementById('gate-receipt').classList.add('hidden');
+    document.getElementById('gate-guard').classList.add('hidden');
+  }
+}
+
+function gateAutoReset(lane) {
+  state.gateResetTimeouts[lane] = setTimeout(() => gateResetLane(lane), 5000);
+}
+
+// ========================================================
+// 6. ROADSIDE SIGN
+// ========================================================
+function renderSign() {
+  const container = document.getElementById('sign-rows-container');
+  const footer = document.getElementById('sign-footer');
+  const lotFullBanner = document.getElementById('sign-lot-full');
+  if (!container) return;
+
+  let allFull = true;
+  let html = '';
+  const rows = ['A', 'B', 'C', 'D'];
+
+  rows.forEach(letter => {
+    const r = state.parking[letter];
+    const free = r.capacity - r.occupied;
+    let statusWord, statusIcon, cls;
+    if (free === 0) {
+      statusWord = 'FULL'; statusIcon = '✖'; cls = 'row-full';
+    } else if (free <= 5) {
+      statusWord = 'FEW'; statusIcon = '◆'; cls = 'row-few';
+      allFull = false;
+    } else {
+      statusWord = 'AVAILABLE'; statusIcon = '●'; cls = 'row-avail';
+      allFull = false;
+    }
+
+    html += '<div class="sign-row ' + cls + '" onclick="signRowClick(\'' + letter + '\')" title="Click to park in row ' + letter + '">' +
+      '<div class="sign-row-letter">' + letter + '</div>' +
+      '<div class="sign-row-free">' + free + '</div>' +
+      '<div class="sign-row-status"><span>' + statusIcon + '</span> ' + statusWord + '</div>' +
+      '<div class="sign-row-arrow">' + (free > 0 ? '→' : '—') + '</div>' +
+    '</div>';
+  });
+
+  container.innerHTML = html;
+
+  // Arriving count
+  const arriving = state.sessions.filter(s => s.state === 'IN_TRANSIT').length;
+  footer.textContent = arriving + ' car' + (arriving !== 1 ? 's' : '') + ' arriving';
+
+  if (allFull) {
+    lotFullBanner.classList.remove('hidden');
+  } else {
+    lotFullBanner.classList.add('hidden');
+  }
+
+  // Speed strip: limit 20 km/h, warn when the passing car is faster
+  const SPEED_LIMIT = 20;
+  const strip = document.getElementById('sign-speed-strip');
+  const speedText = document.getElementById('sign-speed-text');
+  const speedVal = document.getElementById('sign-speed-val');
+  const speeding = state.speed > SPEED_LIMIT;
+  if (strip) strip.classList.toggle('speeding', speeding);
+  if (speedText) speedText.textContent = speeding ? 'YOUR SPEED ' + state.speed + ' km/h · SLOW DOWN' : 'SPEED LIMIT ' + SPEED_LIMIT + ' km/h';
+  if (speedVal) speedVal.textContent = speeding ? 'LIMIT ' + SPEED_LIMIT : '';
+}
+
+function signRowClick(row) {
+  // Find first IN_TRANSIT session
+  const session = state.sessions.find(s => s.state === 'IN_TRANSIT');
+  if (!session) {
+    // No car to park
+    return;
+  }
+  parkInRow(row, session);
+}
+
+// ========================================================
+// 7. PARKING SIMULATION
+// ========================================================
+function renderParking() {
+  const rowsUi = document.getElementById('parking-rows-ui');
+  const sessBody = document.getElementById('parking-sessions-body');
+  if (!rowsUi) return;
+
+  const rows = ['A', 'B', 'C', 'D'];
+  rowsUi.innerHTML = rows.map(letter => {
+    const r = state.parking[letter];
+    const free = r.capacity - r.occupied;
+    const pct = (r.occupied / r.capacity * 100);
+    let fillCls = '';
+    if (free === 0) fillCls = ' full';
+    else if (free <= 5) fillCls = ' few';
+
+    return '<div class="parking-row-card">' +
+      '<h3>Row ' + letter + ' — ' + r.occupied + '/' + r.capacity + ' (Free: ' + free + ')</h3>' +
+      '<div class="parking-bar"><div class="parking-bar-fill' + fillCls + '" style="width:' + pct + '%;"></div></div>' +
+      '<div class="parking-controls">' +
+        '<button onclick="parkHere(\'' + letter + '\')">+ A car parks here</button>' +
+        '<button onclick="carLeaves(\'' + letter + '\')">− A car leaves</button>' +
+      '</div>' +
+    '</div>';
+  }).join('');
+
+  // Sessions table
+  if (sessBody) {
+    sessBody.innerHTML = state.sessions.map(s => {
+      return '<tr><td>' + (s.plate || '—') + '</td><td>' + studentName(s.student) + '</td>' +
+        '<td>' + s.state + '</td><td>' + (s.row || '—') + '</td></tr>';
+    }).join('');
+  }
+}
+
+function parkHere(row) {
+  const session = state.sessions.find(s => s.state === 'IN_TRANSIT');
+  if (!session) {
+    alert('No car is IN_TRANSIT. A car must enter through the gate first.');
+    return;
+  }
+  parkInRow(row, session);
+}
+
+function parkInRow(row, session) {
+  const r = state.parking[row];
+  const free = r.capacity - r.occupied;
+  if (free <= 0) {
+    alert('Row ' + row + ' is full, choose another row.');
+    taskAutoError('PARK_FULL');
+    return;
+  }
+
+  r.occupied++;
+  session.state = 'PARKED';
+  session.row = row;
+
+  // Task success for T7
+  if (state.taskActive && state.taskId === 'T7') {
+    checkTaskSuccess({ type: 'PARK_OK' });
+  }
+
+  beepSuccess();
+  renderSign();
+  renderParking();
+}
+
+function carLeaves(row) {
+  const session = state.sessions.find(s => s.state === 'PARKED' && s.row === row);
+  if (!session) {
+    alert('No car is PARKED in row ' + row + '.');
+    return;
+  }
+
+  state.parking[row].occupied--;
+  session.state = 'READY_TO_EXIT';
+
+  renderSign();
+  renderParking();
+}
+
+// ========================================================
+// 8. FINANCE DESK
+// ========================================================
+function renderFinance() {
+  const tilesDiv = document.getElementById('finance-tiles');
+  const vendorBody = document.getElementById('finance-vendor-body');
+  const payoutBody = document.getElementById('finance-payout-body');
+  if (!tilesDiv) return;
+
+  const ruleOk = moneyRuleOk();
+  const deposits = state.ledger.filter(e => e.type === 'TOPUP' && e.status === 'OK').reduce((s, e) => s + e.amount, 0);
+
+  tilesDiv.innerHTML =
+    '<div class="tile"><div class="tile-label">Cash held by Finance</div><div class="tile-value">' + formatRs(state.financeCash) + '</div></div>' +
+    '<div class="tile"><div class="tile-label">Today\'s deposits</div><div class="tile-value">' + formatRs(deposits) + '</div></div>' +
+    '<div class="tile"><div class="tile-label">Balance check</div><div class="tile-value">' +
+      '<span class="badge ' + (ruleOk ? 'badge-ok' : 'badge-err') + '">' + (ruleOk ? '✓ Balanced' : '✗ MISMATCH') + '</span>' +
+      '<div class="tile-sub">Cash ' + formatRs(state.financeCash) + ' = Card balances ' + formatRs(sumStudentBalances()) + ' + Owed to vendors ' + formatRs(sumVendorPayables()) + '</div>' +
+    '</div></div>';
+
+  vendorBody.innerHTML = Object.entries(state.vendors).map(([key, v]) => {
+    return '<tr><td>' + v.name + '</td><td>' + formatRs(v.payable) + '</td><td>' + formatRs(v.paidOut) + '</td>' +
+      '<td><button ' + (v.payable <= 0 ? 'disabled' : '') + ' onclick="settleVendor(\'' + key + '\')" style="min-height:36px;padding:4px 12px;font-size:12px;">Pay in cash</button></td></tr>';
+  }).join('');
+
+  const payouts = state.ledger.filter(e => e.type === 'SETTLEMENT');
+  payoutBody.innerHTML = payouts.length === 0 ?
+    '<tr><td colspan="3" style="text-align:center;color:var(--text-muted);">No payouts yet</td></tr>' :
+    payouts.map(e => '<tr><td>' + e.time + '</td><td>' + e.place + '</td><td>' + formatRs(e.amount) + '</td></tr>').join('');
+}
+
+function setDepositAmount(amount) {
+  document.getElementById('deposit-amount').value = amount;
+}
+
+function recordDeposit() {
+  const studentId = document.getElementById('deposit-student').value;
+  const amount = Number(document.getElementById('deposit-amount').value);
+  const msg = document.getElementById('deposit-msg');
+  if (!amount || amount <= 0) {
+    msg.style.color = 'var(--danger)';
+    msg.textContent = 'Enter the cash amount received.';
+    return;
+  }
+  const s = getStudent(studentId);
+  showDialog('Record ' + formatRs(amount) + ' for ' + s.name + '?',
+    'Only confirm once you have counted the cash. This adds ' + formatRs(amount) + ' to the card balance.',
+    [{ text: 'Cancel', cls: '', action: 'closeDialog()' },
+     { text: 'Record deposit', cls: 'primary', action: 'doRecordDeposit("' + studentId + '", ' + amount + ')' }]);
+}
+
+function doRecordDeposit(studentId, amount) {
+  closeDialog();
+  const s = getStudent(studentId);
+  if (state.taskActive) {
+    const task = TASKS[state.taskId];
+    if ((task.successStudent && task.successStudent !== studentId) || (task.successAmount && task.successAmount !== amount)) {
+      taskAutoError('TOPUP_WRONG');
+    }
+  }
+  s.balance += amount;
+  state.financeCash += amount;
+  beepSuccess();
+  addLedger(studentId, 'TOPUP', amount, 'Finance Office', 'OK', 'Cash deposit');
+  const msg = document.getElementById('deposit-msg');
+  msg.style.color = 'var(--success)';
+  msg.innerHTML = '✅ ' + formatRs(amount) + ' added to ' + s.name + '. New balance: ' + formatRs(s.balance) + '.' +
+    (state.returnToPos ? ' <button class="primary" style="min-height:36px; padding:4px 12px; margin-left:8px;" onclick="backToPos()">Back to canteen</button>' : '');
+  document.getElementById('deposit-amount').value = '';
+  renderFinance();
+  renderApp();
+}
+
+function backToPos() {
+  state.returnToPos = false;
+  document.getElementById('deposit-msg').textContent = '';
+  switchScreen('pos');
+}
+
+function settleVendor(vendorKey) {
+  const v = state.vendors[vendorKey];
+  if (v.payable <= 0) return;
+
+  showDialog('Pay ' + v.name + ' ' + formatRs(v.payable) + ' in cash?',
+    'Hand over the cash and get the vendor to sign the payout slip.',
+    [{ text: 'Cancel', cls: '', action: 'closeDialog()' },
+     { text: 'Confirm payout', cls: 'primary', action: 'doSettle("' + vendorKey + '")' }]);
+}
+
+function doSettle(vendorKey) {
+  closeDialog();
+  const v = state.vendors[vendorKey];
+  const amount = v.payable;
+
+  // Check if this is the wrong vendor for T9
+  if (state.taskActive && state.taskId === 'T9' && vendorKey !== 'canteen') {
+    taskAutoError('SETTLEMENT_WRONG');
+  }
+
+  state.financeCash -= amount;
+  v.paidOut += amount;
+  v.payable = 0;
+
+  beepSuccess();
+  addLedger('—', 'SETTLEMENT', amount, v.name, 'OK', 'Paid in cash by Finance Office');
+  renderFinance();
+  renderPosFooter();
+}
+
+// ========================================================
+// 9. LEDGER LOG
+// ========================================================
+function renderLedger() {
+  const body = document.getElementById('ledger-body');
+  const countEl = document.getElementById('ledger-count');
+  if (!body) return;
+
+  const typeFilter = document.getElementById('ledger-filter-type').value;
+  const studentFilter = document.getElementById('ledger-filter-student').value;
+
+  let entries = state.ledger;
+  if (typeFilter) entries = entries.filter(e => e.type === typeFilter);
+  if (studentFilter) entries = entries.filter(e => e.student === studentFilter);
+
+  if (countEl) countEl.textContent = entries.length + ' entries';
+
+  body.innerHTML = entries.length === 0 ?
+    '<tr><td colspan="8" style="text-align:center; color:var(--text-muted); padding:24px;">No entries</td></tr>' :
+    entries.map(e => {
+      let statusCls = '';
+      if (e.status === 'OK') statusCls = 'status-ok';
+      else if (e.status === 'DENIED') statusCls = 'status-err';
+      else if (e.status === 'PENDING') statusCls = 'status-pending';
+
+      return '<tr>' +
+        '<td>' + e.id + '</td>' +
+        '<td>' + e.time + '</td>' +
+        '<td>' + studentName(e.student) + '</td>' +
+        '<td>' + e.type + '</td>' +
+        '<td>' + (e.amount > 0 ? formatRs(e.amount) : '—') + '</td>' +
+        '<td>' + (e.place || '—') + '</td>' +
+        '<td class="' + statusCls + '"><strong>' + e.status + '</strong></td>' +
+        '<td>' + (e.note || '—') + '</td>' +
+      '</tr>';
+    }).join('');
+}
+
+// ========================================================
+// DIALOG
+// ========================================================
+function showDialog(title, msg, buttons) {
+  document.getElementById('dialog-title').textContent = title;
+  document.getElementById('dialog-msg').textContent = msg;
+  const btnsDiv = document.getElementById('dialog-btns');
+  btnsDiv.innerHTML = buttons.map(b =>
+    '<button class="' + b.cls + '" onclick="' + b.action.replace(/"/g, '&quot;') + '">' + b.text + '</button>'
+  ).join('');
+  document.getElementById('dialog-overlay').classList.remove('hidden');
+}
+
+function closeDialog() {
+  document.getElementById('dialog-overlay').classList.add('hidden');
+}
+
+// ========================================================
+// FACILITATOR PANEL
+// ========================================================
+function toggleFacilitator() {
+  state.facilitatorVisible = !state.facilitatorVisible;
+  document.getElementById('facilitator').classList.toggle('hidden', !state.facilitatorVisible);
+  document.getElementById('nav-parking').classList.toggle('hidden', !state.facilitatorVisible);
+}
+
+function setClock(val) {
+  state.clock = val;
+  document.getElementById('door-clock').textContent = val;
+}
+
+function setSpeed(val) {
+  state.speed = parseInt(val);
+  document.getElementById('fac-speed-val').textContent = val + ' km/h';
+  renderSign();
+}
+
+function forceNextChallenge() {
+  state.forceChallenge = true;
+  document.getElementById('fac-force-indicator').classList.remove('hidden');
+}
+
+// ========================================================
+// TASK MODE
+// ========================================================
+function selectTask() {
+  const taskId = document.getElementById('fac-task-select').value;
+  const scenario = document.getElementById('fac-task-scenario');
+  const startBtn = document.getElementById('fac-start-btn');
+
+  if (!taskId) {
+    scenario.classList.add('hidden');
+    startBtn.disabled = true;
+    return;
+  }
+
+  const task = TASKS[taskId];
+  scenario.classList.remove('hidden');
+  scenario.innerHTML = '<strong>' + task.id + ' (' + task.req + ')</strong> — ' + task.role + '<br><br>"' + task.scenario + '"';
+  startBtn.disabled = false;
+}
+
+function loadTaskPreset() {
+  const taskId = document.getElementById('fac-task-select').value;
+  if (!taskId) return;
+
+  const task = TASKS[taskId];
+
+  // Reset attendance and orders for clean state
+  state.attendance = {};
+  state.canteenOrder = [];
+  state.posState = { canteen: 'order', printshop: 'order' };
+  state.printSelectedJob = null;
+  state.biometricActive = false;
+
+  switch(taskId) {
+    case 'T1':
+      setClock('08:20');
+      document.getElementById('fac-clock').value = '08:20';
+      state.challengeSetting = 'off';
+      document.getElementById('fac-challenge').value = 'off';
+      state.forceChallenge = false;
+      document.getElementById('fac-force-indicator').classList.add('hidden');
+      break;
+
+    case 'T2':
+      setClock('08:20');
+      document.getElementById('fac-clock').value = '08:20';
+      state.forceChallenge = true;
+      document.getElementById('fac-force-indicator').classList.remove('hidden');
+      document.getElementById('fac-sensor').value = 'match';
+      break;
+
+    case 'T3':
+      state.canteenOrder = [];
+      switchPosTab('canteen');
+      renderCanteenOrder();
+      break;
+
+    case 'T4':
+      switchPosTab('printshop');
+      state.printSelectedJob = null;
+      renderPrintJobs();
+      document.getElementById('print-selected').classList.add('hidden');
+      break;
+
+    case 'T5':
+      document.getElementById('deposit-student').value = 'zara';
+      document.getElementById('deposit-amount').value = '';
+      document.getElementById('deposit-msg').textContent = '';
+      break;
+
+    case 'T6':
+      document.getElementById('fac-sticker').value = 'match';
+      break;
+
+    case 'T7':
+      // Create IN_TRANSIT session for Hamza if not exists
+      const existingTransit = state.sessions.find(s => s.student === 'hamza' && s.state === 'IN_TRANSIT');
+      if (!existingTransit) {
+        state.receiptCounter++;
+        state.sessions.push({
+          id: 'S' + Date.now(),
+          student: 'hamza',
+          plate: 'KHI-4821',
+          state: 'IN_TRANSIT',
+          row: null,
+          entryTime: state.clock,
+          receiptNum: String(state.receiptCounter).padStart(4, '0')
+        });
+      }
+      renderSign();
+      renderParking();
+      break;
+
+    case 'T8':
+      // Reset Ali's balance to 80
+      const ali = getStudent('ali');
+      if (ali) { state.financeCash += 80 - ali.balance; ali.balance = 80; }
+      // Pre-load canteen order of Rs 170 (2 chai + 1 samosa)
+      state.canteenOrder = [
+        { name: 'Chai', price: 60, qty: 2 },
+        { name: 'Samosa', price: 50, qty: 1 }
+      ];
+      switchPosTab('canteen');
+      renderCanteenOrder();
+      document.getElementById('deposit-student').value = 'ali';
+      document.getElementById('deposit-amount').value = '';
+      document.getElementById('deposit-msg').textContent = '';
+      state.returnToPos = false;
+      break;
+
+    case 'T9':
+      break;
+  }
+
+  switchScreen(task.screen);
+  renderAll();
+}
+
+function startTask() {
+  const taskId = document.getElementById('fac-task-select').value;
+  if (!taskId) return;
+
+  state.taskActive = true;
+  state.taskId = taskId;
+  state.taskStartTime = Date.now();
+  state.taskErrors = 0;
+  state.t8DeclineSeen = false;
+  state.taskLatency = null;
+  state.taskTapTime = null;
+
+  document.getElementById('fac-start-btn').disabled = true;
+
+  // Start timer
+  clearInterval(state.taskTimerInterval);
+  state.taskTimerInterval = setInterval(() => {
+    const elapsed = Date.now() - state.taskStartTime;
+    document.getElementById('fac-timer').textContent = (elapsed / 1000).toFixed(3) + 's';
+  }, 50);
+}
+
+function endTask(outcome) {
+  if (!state.taskActive) return;
+
+  clearInterval(state.taskTimerInterval);
+  const elapsed = Date.now() - state.taskStartTime;
+
+  const participantId = document.getElementById('fac-participant-id').value || '—';
+  const notes = document.getElementById('fac-notes').value || '';
+  const task = TASKS[state.taskId];
+
+  state.results.push({
+    participant: participantId,
+    taskId: state.taskId,
+    req: task.req,
+    timeMs: elapsed,
+    errors: state.taskErrors,
+    outcome: outcome,
+    latency: state.taskLatency,
+    notes: notes
+  });
+
+  state.taskActive = false;
+  state.taskId = null;
+  document.getElementById('fac-start-btn').disabled = false;
+  document.getElementById('fac-notes').value = '';
+
+  renderResults();
+  saveResults();
+
+  // Check if all tasks done -> show SUS
+  if (state.results.length >= 9 && !state.susShown) {
+    showSUS();
+  }
+}
+
+function markFail() {
+  endTask('Fail');
+}
+
+function addError() {
+  if (state.taskActive) {
+    state.taskErrors++;
+    document.getElementById('fac-timer').textContent += ' [E:' + state.taskErrors + ']';
+  }
+}
+
+function taskAutoError(errorType) {
+  if (!state.taskActive) return;
+  const task = TASKS[state.taskId];
+  if (!task) return;
+  // T8 starts with a decline on purpose; only repeated declines are errors
+  if (state.taskId === 'T8' && errorType === 'PURCHASE_DENIED' && !state.t8DeclineSeen) {
+    state.t8DeclineSeen = true;
+    return;
+  }
+  if (task.autoErrors && task.autoErrors.includes(errorType)) {
+    state.taskErrors++;
+  }
+}
+
+function checkTaskSuccess(entry) {
+  if (!state.taskActive) return;
+  const task = TASKS[state.taskId];
+  if (!task) return;
+
+  let success = false;
+
+  if (task.successType === entry.type) {
+    if (task.successStatus && entry.status !== task.successStatus) return;
+    if (task.successPlace && entry.place !== task.successPlace) return;
+    if (task.successNote && !entry.note?.includes(task.successNote)) return;
+    if (task.successStudent && entry.student !== task.successStudent) return;
+    if (task.successAmount && entry.amount !== task.successAmount) return;
+    success = true;
+  }
+
+  if (success) {
+    endTask(state.taskErrors === 0 ? 'Success' : 'Assisted');
+  }
+}
+
+function renderResults() {
+  const div = document.getElementById('fac-results');
+  if (!div) return;
+  if (state.results.length === 0) {
+    div.innerHTML = '<p style="color:var(--text-muted); text-align:center;">No results yet</p>';
+    return;
+  }
+
+  div.innerHTML = '<table><thead><tr><th>P</th><th>Task</th><th>Req</th><th>Time</th><th>Err</th><th>Out</th><th>Lat.</th><th>Notes</th></tr></thead><tbody>' +
+    state.results.map(r =>
+      '<tr><td>' + r.participant + '</td><td>' + r.taskId + '</td><td>' + r.req + '</td>' +
+      '<td>' + r.timeMs + 'ms</td><td>' + r.errors + '</td><td>' + r.outcome + '</td>' +
+      '<td>' + (r.latency ? r.latency + 'ms' : '—') + '</td><td>' + (r.notes || '—') + '</td></tr>'
+    ).join('') +
+  '</tbody></table>';
+}
+
+function copyResultsCSV() {
+  const header = 'Participant,Task ID,Requirement,Time (ms),Errors,Outcome,Latency (ms),Notes';
+  const rows = state.results.map(r =>
+    [r.participant, r.taskId, r.req, r.timeMs, r.errors, r.outcome, r.latency || '', '"' + (r.notes || '').replace(/"/g, '""') + '"'].join(',')
+  );
+  const csv = [header, ...rows].join('\n');
+
+  navigator.clipboard.writeText(csv).then(() => {
+    alert('CSV copied to clipboard!');
+  }).catch(() => {
+    // Fallback
+    const ta = document.createElement('textarea');
+    ta.value = csv;
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    document.body.removeChild(ta);
+    alert('CSV copied!');
+  });
+}
+
+function saveResults() {
+  try {
+    localStorage.setItem('threetaps_results', JSON.stringify(state.results));
+  } catch(e) { /* localStorage not available, results kept in memory */ }
+}
+
+function loadResults() {
+  try {
+    const saved = localStorage.getItem('threetaps_results');
+    if (saved) state.results = JSON.parse(saved);
+  } catch(e) { /* ignore */ }
+}
+
+// ========================================================
+// SUS QUESTIONNAIRE
+// ========================================================
+function showSUS() {
+  state.susShown = true;
+  const section = document.getElementById('fac-sus-section');
+  section.classList.remove('hidden');
+
+  let html = '<div class="sus-form">';
+  SUS_ITEMS.forEach((item, i) => {
+    html += '<div class="sus-item"><p><strong>' + (i + 1) + '.</strong> ' + item + '</p>' +
+      '<div class="sus-scale">';
+    const labels = ['Strongly disagree', '', 'Neutral', '', 'Strongly agree'];
+    for (let v = 1; v <= 5; v++) {
+      html += '<label><input type="radio" name="sus' + i + '" value="' + v + '"><span>' + v + '</span>' +
+        (labels[v - 1] ? '<span>' + labels[v - 1] + '</span>' : '') + '</label>';
+    }
+    html += '</div></div>';
+  });
+  html += '<button class="primary" style="width:100%;margin-top:12px;" onclick="scoreSUS()">Calculate SUS Score</button>';
+  html += '<div id="sus-result"></div></div>';
+  section.querySelector('#fac-sus-content').innerHTML = html;
+}
+
+function scoreSUS() {
+  let total = 0;
+  let allAnswered = true;
+  for (let i = 0; i < 10; i++) {
+    const selected = document.querySelector('input[name="sus' + i + '"]:checked');
+    if (!selected) { allAnswered = false; continue; }
+    const val = parseInt(selected.value);
+    if (i % 2 === 0) {
+      // Odd items (1,3,5,7,9 = index 0,2,4,6,8): score - 1
+      total += (val - 1);
+    } else {
+      // Even items (2,4,6,8,10 = index 1,3,5,7,9): 5 - score
+      total += (5 - val);
+    }
+  }
+
+  if (!allAnswered) {
+    document.getElementById('sus-result').innerHTML = '<p style="color:var(--danger);">Please answer all 10 questions.</p>';
+    return;
+  }
+
+  const score = total * 2.5;
+  document.getElementById('sus-result').innerHTML = '<div class="sus-score">' + score.toFixed(1) + ' / 100</div>' +
+    '<p style="text-align:center; color:var(--text-muted);">SUS Score (' + (score >= 68 ? 'Above average' : 'Below average') + ')</p>';
+
+  // Save with results
+  const participantId = document.getElementById('fac-participant-id').value || '—';
+  try {
+    const susData = { participant: participantId, score: score, timestamp: new Date().toISOString() };
+    localStorage.setItem('threetaps_sus_' + participantId, JSON.stringify(susData));
+  } catch(e) {}
+}
+
+// ========================================================
+// GALLERY MODE
+// ========================================================
+function checkGalleryMode() {
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('view') === 'gallery') {
+    initGallery();
+    return true;
+  }
+  return false;
+}
+
+function initGallery() {
+  document.getElementById('nav').classList.add('hidden');
+  document.getElementById('facilitator').classList.add('hidden');
+
+  const main = document.getElementById('main');
+  main.style.display = 'block';
+  main.style.padding = '12px';
+
+  const grid = document.createElement('div');
+  grid.className = 'gallery-grid';
+
+  const screens = [
+    { id: 'door', label: '1. DOOR READER' },
+    { id: 'roll', label: '2. INSTRUCTOR ROLL' },
+    { id: 'pos', label: '3. VENDOR POS' },
+    { id: 'app', label: '4. STUDENT APP' },
+    { id: 'gate', label: '5. GATE' },
+    { id: 'sign', label: '6. ROADSIDE SIGN' },
+    { id: 'parking', label: '7. PARKING SIMULATION' },
+    { id: 'finance', label: '8. FINANCE DESK' },
+    { id: 'ledger', label: '9. LEDGER LOG' }
+  ];
+
+  // Take the rendered screens out of the page before clearing it, then place them in the grid
+  const sections = screens.map(scr => document.getElementById('screen-' + scr.id));
+  main.innerHTML = '';
+
+  screens.forEach((scr, i) => {
+    const item = document.createElement('div');
+    item.className = 'gallery-item';
+    item.innerHTML = '<div class="gallery-label">' + scr.label + '</div>';
+
+    const section = sections[i];
+    if (section) {
+      const clone = section;
+      clone.classList.remove('screen', 'hidden');
+      clone.style.display = 'block';
+      const frame = clone.querySelector('.device-frame');
+      if (frame) {
+        frame.style.width = '100%';
+        frame.style.height = 'auto';
+        frame.style.minHeight = '300px';
+        frame.style.maxHeight = '480px';
+      }
+      item.appendChild(clone);
+    }
+
+    grid.appendChild(item);
+  });
+
+  main.appendChild(grid);
+}
+
+// ========================================================
+// RENDER ALL
+// ========================================================
+function renderAll() {
+  document.getElementById('door-clock').textContent = state.clock;
+  renderRoll();
+  renderCanteenOrder();
+  renderPrintJobs();
+  renderPosFooter();
+  renderApp();
+  renderAppNav();
+  renderSign();
+  renderParking();
+  renderFinance();
+  renderLedger();
+  renderResults();
+}
+
+// ========================================================
+// RESET
+// ========================================================
+function resetAll() {
+  clearTimeout(state.doorResetTimeout);
+  clearTimeout(state.posResetTimeout);
+  Object.values(state.gateResetTimeouts).forEach(t => clearTimeout(t));
+  clearInterval(state.taskTimerInterval);
+  clearInterval(fpInterval);
+
+  initState();
+
+  // Reset UI elements
+  document.getElementById('fac-clock').value = '08:20';
+  document.getElementById('fac-challenge').value = '25';
+  document.getElementById('fac-sensor').value = 'match';
+  document.getElementById('fac-sticker').value = 'match';
+  document.getElementById('fac-speed').value = '20';
+  document.getElementById('fac-speed-val').textContent = '20 km/h';
+  document.getElementById('fac-force-indicator').classList.add('hidden');
+  document.getElementById('fac-timer').textContent = '0.000s';
+  document.getElementById('fac-task-select').value = '';
+  document.getElementById('fac-task-scenario').classList.add('hidden');
+  document.getElementById('fac-start-btn').disabled = true;
+  document.getElementById('fac-notes').value = '';
+  document.getElementById('fac-participant-id').value = '';
+  document.getElementById('app-student-select').value = 'zara';
+
+  // Reset all screens to idle
+  doorReset();
+  gateResetLane('car');
+  gateResetLane('walk');
+  gateResetLane('exit');
+  updateCustomerDisplay('', '');
+
+  // Reset POS to order state
+  state.posState = { canteen: 'order', printshop: 'order' };
+  document.getElementById('pos-canteen-order-area').classList.remove('hidden');
+  document.getElementById('pos-canteen-waiting').classList.add('hidden');
+  document.getElementById('pos-canteen-result').classList.add('hidden');
+  document.getElementById('canteen-cancel-btn').classList.add('hidden');
+  document.getElementById('pos-canteen-waiting').innerHTML = '<div class="kiosk-icon">📱</div><div class="kiosk-headline" style="font-size:22px;">Waiting for card</div>';
+  document.getElementById('print-charge-btn').classList.remove('hidden');
+  document.getElementById('print-cancel-btn').classList.add('hidden');
+  document.getElementById('pos-print-waiting').classList.add('hidden');
+  document.getElementById('pos-print-result').classList.add('hidden');
+  document.getElementById('print-selected').classList.add('hidden');
+
+  switchPosTab('canteen');
+  renderAll();
+}
+
+// ========================================================
+// KEYBOARD SHORTCUT
+// ========================================================
+document.addEventListener('keydown', e => {
+  if (e.key === 'f' || e.key === 'F') {
+    // Don't toggle if user is typing in an input
+    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT') return;
+    toggleFacilitator();
+  }
+});
+
+// ========================================================
+// INITIALIZATION
+// ========================================================
+function init() {
+  initState();
+
+  // Gallery mode: render all screens first, then lay them out side by side
+  if (new URLSearchParams(window.location.search).get('view') === 'gallery') {
+    renderAll();
+    checkGalleryMode();
+    return;
+  }
+
+  loadResults();
+  renderAll();
+  switchScreen('door');
+}
+
+// Run on load
+init();
+</script>
+
+</body>
+</html>
