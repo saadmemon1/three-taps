@@ -37,7 +37,6 @@ All data is simulated and kept in memory; **Reset All** in the facilitator panel
 
 ```bash
 pdflatex ThreeTaps_Phase3_Paper.tex
-pdflatex ThreeTaps_Phase3_Paper.tex
 ```
 
 ## Key findings (Phase 3)
@@ -54,7 +53,7 @@ See the paper for the full method, results and limitations.
 
 ## Contributors
 
-- **Haris Khalid** (ERP 28557)
+- [**Haris Khalid**](https://github.com/hkhalid1234) (ERP 28557)
 - **Ahsan Imran** (ERP 28376)
 - **Saad Inam** (ERP 29068)
 
