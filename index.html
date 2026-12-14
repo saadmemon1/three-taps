@@ -41,8 +41,8 @@
   --warning-bg: #fff8e1;
   --danger: #c62828;
   --danger-bg: #fce8e6;
-  --pending: #6a5acd;
-  --pending-bg: #ede7f6;
+  --pending: #b25e00;
+  --pending-bg: #fff3e0;
   --radius: 8px;
   --radius-lg: 12px;
   --shadow: 0 2px 8px rgba(0,0,0,0.08);
@@ -1483,6 +1483,7 @@ function initState() {
     ledgerId: 1,
     receiptCounter: 0,
     financeCash: 6230,
+    financeOnline: 0,
     clock: '08:20',
     challengeSetting: '25',
     forceChallenge: false,
@@ -1590,7 +1591,7 @@ function addLedger(studentId, type, amount, place, status, note) {
 // ========================================================
 function sumStudentBalances() { return state.students.reduce((s, st) => s + st.balance, 0); }
 function sumVendorPayables() { return Object.values(state.vendors).reduce((s, v) => s + v.payable, 0); }
-function moneyRuleOk() { return state.financeCash === sumStudentBalances() + sumVendorPayables(); }
+function moneyRuleOk() { return state.financeCash + (state.financeOnline || 0) === sumStudentBalances() + sumVendorPayables(); }
 
 // ========================================================
 // SCREEN SWITCHING
@@ -1661,8 +1662,8 @@ function doorTap(studentId) {
   // Already marked
   if (state.attendance[studentId]) {
     const prev = state.attendance[studentId];
-    showDoorState('warn', '⚠', 'Already marked', 'Already marked at ' + prev.time, '');
-    beepError();
+    showDoorState('ok', '✓', 'Already marked', studentName(studentId) + ', you were marked at ' + prev.time + '.', 'No need to tap again.');
+    beepSuccess();
     doorAutoReset();
     return;
   }
@@ -1702,7 +1703,7 @@ function markAttendance(studentId, verified, pending) {
   };
 
   if (pending) {
-    showDoorState('pending', '⏳', 'Marked PENDING', studentName(studentId) + ', could not verify.', 'Your instructor will confirm.');
+    showDoorState('pending', '⏳', 'Not absent, just not verified yet', 'Your attendance is saved, ' + studentName(studentId) + '.', 'Your instructor will confirm it today.');
   } else if (late) {
     showDoorState('warn', '⚠', 'Marked late', studentName(studentId) + ' — ' + state.clock, 'You are late.');
     beepSuccess();
@@ -1828,7 +1829,7 @@ function renderRoll() {
     }
 
     tr.innerHTML = '<td>' + s.name + '</td><td>' + time + '</td>' +
-      '<td class="' + statusClass + '"><strong>' + status + '</strong></td>' +
+      '<td class="' + statusClass + '"><strong>' + (status === 'PENDING' ? 'Pending' : status) + '</strong></td>' +
       '<td>' + verified + '</td><td>' + actions + '</td>';
     body.appendChild(tr);
   });
@@ -2056,7 +2057,8 @@ function posTap(studentId) {
   setTimeout(() => {
     if (s.balance < amount) {
       const short = amount - s.balance;
-      showPosResult(vendor, 'err', '💸', 'Insufficient balance', 'Short by ' + formatRs(short),
+      showPosResult(vendor, 'err', '💸', 'Not enough balance', 'Short by ' + formatRs(short) + ' · Card balance ' + formatRs(s.balance),
+        '<div style="font-size:13px;color:var(--text-muted);margin-top:6px;">The card is working. Top up online in the IBA app, or at Finance.</div>' +
         '<div style="display:flex;gap:8px;margin-top:12px;justify-content:center;">' +
         '<button onclick="posCancel(\'' + vendor + '\')" style="min-height:48px;">Cancel</button>' +
         '<button class="primary" onclick="posStudentTopsUp(\'' + studentId + '\')" style="min-height:48px;">Top up at Finance</button></div>');
@@ -2192,6 +2194,7 @@ function renderApp() {
         '<span class="status-chip ' + (s.frozen ? 'status-chip-frozen' : 'status-chip-active') + '">' +
           (s.frozen ? '🔒 Frozen' : '✓ Active') + '</span>' +
       '</div>' +
+      appAttendanceNote(s) +
       '<div class="app-actions">' +
         '<button onclick="switchAppTab(\'topup\')">💵 Add balance</button>' +
         '<button onclick="freezeCard(\'' + s.id + '\')">' + (s.frozen ? '🔓 Unfreeze card' : '🔒 Freeze card') + '</button>' +
@@ -2217,7 +2220,7 @@ function renderApp() {
           '<div class="app-activity-icon" style="background:' + iconBg + ';">' + icon + '</div>' +
           '<div class="app-activity-info">' +
             '<div class="act-title">' + e.type + (e.place ? ' · ' + e.place : '') + '</div>' +
-            '<div class="act-detail">' + e.status + (e.note ? ' — ' + e.note : '') + '</div>' +
+            '<div class="act-detail">' + (e.status === 'PENDING' ? 'Not verified yet, your instructor will confirm' : e.status + (e.note ? ' — ' + e.note : '')) + '</div>' +
             '<div class="act-time">' + e.time + '</div>' +
           '</div>' +
           (amtText ? '<div class="app-activity-amount" style="color:' + amtColor + ';">' + amtText + '</div>' : '') +
@@ -2234,18 +2237,50 @@ function renderApp() {
 function renderTopup(content, s) {
   const deposits = state.ledger.filter(e => e.student === s.id && e.type === 'TOPUP' && e.status === 'OK');
   const last = deposits.length ? deposits[deposits.length - 1] : null;
+  const amounts = [500, 1000, 2000];
   content.innerHTML = '<div style="padding:16px;">' +
     '<h2 class="mb-16">Add balance</h2>' +
     '<p class="mb-16" style="color:var(--text-muted);">Current balance: <strong style="color:var(--text);">' + formatRs(s.balance) + '</strong></p>' +
-    '<div style="background:#f7f7f7; padding:16px; border-radius:8px; margin-bottom:16px; line-height:1.6;">' +
-      '<p style="font-weight:600; margin-bottom:8px;">Deposit cash at the IBA Finance Office</p>' +
-      '<p>1. Bring cash and your IBA card to the Finance Office.</p>' +
-      '<p>2. Staff record the amount against your card.</p>' +
-      '<p>3. Your balance updates here straight away.</p>' +
+    '<p style="font-weight:600; margin-bottom:8px;">Top up online</p>' +
+    '<p style="font-size:13px; color:var(--text-muted); margin-bottom:10px;">Pay from your bank app, the same way you pay fees.</p>' +
+    '<div style="display:flex; gap:8px; margin-bottom:20px;">' +
+      amounts.map(a => '<button class="primary" style="flex:1; min-height:44px;" onclick="onlineTopup(\'' + s.id + '\', ' + a + ')">' + formatRs(a) + '</button>').join('') +
+    '</div>' +
+    '<div style="background:#f7f7f7; padding:14px; border-radius:8px; margin-bottom:16px; line-height:1.6; font-size:13px;">' +
+      '<p style="font-weight:600; margin-bottom:6px;">Or deposit cash at the Finance Office</p>' +
+      '<p>Bring cash and your IBA card. Staff add it to your card, and your balance updates here straight away.</p>' +
     '</div>' +
     '<p style="font-size:13px; color:var(--text-muted);">' +
-      (last ? 'Last deposit: ' + formatRs(last.amount) + ' at ' + last.time : 'No deposits yet') +
+      (last ? 'Last top-up: ' + formatRs(last.amount) + ' at ' + last.time + (last.place === 'Online' ? ' (online)' : ' (Finance Office)') : 'No top-ups yet') +
     '</p>' +
+  '</div>';
+}
+
+function onlineTopup(studentId, amount) {
+  showDialog('Top up ' + formatRs(amount) + '?', 'Your bank app opens to confirm the payment. In this prototype no real money moves.',
+    [{ text: 'Cancel', cls: '', action: 'closeDialog()' },
+     { text: 'Pay ' + formatRs(amount), cls: 'primary', action: "doOnlineTopup('" + studentId + "', " + amount + ")" }]);
+}
+
+function doOnlineTopup(studentId, amount) {
+  closeDialog();
+  const s = getStudent(studentId);
+  if (!s) return;
+  s.balance += amount;
+  state.financeOnline = (state.financeOnline || 0) + amount;
+  addLedger(studentId, 'TOPUP', amount, 'Online', 'OK', 'Online top-up');
+  beepSuccess();
+  renderAll();
+}
+
+function appAttendanceNote(s) {
+  const att = state.attendance[s.id];
+  if (!att) return '';
+  const pending = att.status === 'PENDING';
+  return '<div style="margin:12px 0; padding:12px 14px; border-radius:10px; font-size:14px; line-height:1.4; background:' +
+    (pending ? 'var(--pending-bg)' : 'var(--success-bg)') + ';">' +
+    (pending ? '<strong>⏳ Attendance today: not verified yet</strong><br>It is saved. Your instructor will confirm it today.'
+             : '<strong>✓ Attendance today: ' + att.status + '</strong> at ' + att.time) +
   '</div>';
 }
 
@@ -2602,7 +2637,8 @@ function signRowClick(row) {
   // Find first IN_TRANSIT session
   const session = state.sessions.find(s => s.state === 'IN_TRANSIT');
   if (!session) {
-    // No car to park
+    showDialog('No car arriving', 'Enter at the gate first. The sign counts a car once it passes the gate.',
+      [{ text: 'OK', cls: 'primary', action: 'closeDialog()' }]);
     return;
   }
   parkInRow(row, session);
@@ -2700,14 +2736,14 @@ function renderFinance() {
   if (!tilesDiv) return;
 
   const ruleOk = moneyRuleOk();
-  const deposits = state.ledger.filter(e => e.type === 'TOPUP' && e.status === 'OK').reduce((s, e) => s + e.amount, 0);
+  const deposits = state.ledger.filter(e => e.type === 'TOPUP' && e.status === 'OK' && e.place !== 'Online').reduce((s, e) => s + e.amount, 0);
 
   tilesDiv.innerHTML =
     '<div class="tile"><div class="tile-label">Cash held by Finance</div><div class="tile-value">' + formatRs(state.financeCash) + '</div></div>' +
-    '<div class="tile"><div class="tile-label">Today\'s deposits</div><div class="tile-value">' + formatRs(deposits) + '</div></div>' +
+    '<div class="tile"><div class="tile-label">Received online</div><div class="tile-value">' + formatRs(state.financeOnline || 0) + '</div><div class="tile-sub">Cash deposits today ' + formatRs(deposits) + '</div></div>' +
     '<div class="tile"><div class="tile-label">Balance check</div><div class="tile-value">' +
       '<span class="badge ' + (ruleOk ? 'badge-ok' : 'badge-err') + '">' + (ruleOk ? '✓ Balanced' : '✗ MISMATCH') + '</span>' +
-      '<div class="tile-sub">Cash ' + formatRs(state.financeCash) + ' = Card balances ' + formatRs(sumStudentBalances()) + ' + Owed to vendors ' + formatRs(sumVendorPayables()) + '</div>' +
+      '<div class="tile-sub">Cash ' + formatRs(state.financeCash) + ' + Online ' + formatRs(state.financeOnline || 0) + ' = Card balances ' + formatRs(sumStudentBalances()) + ' + Owed to vendors ' + formatRs(sumVendorPayables()) + '</div>' +
     '</div></div>';
 
   vendorBody.innerHTML = Object.entries(state.vendors).map(([key, v]) => {
